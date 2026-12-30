@@ -189,6 +189,18 @@ func TestRacePlayers(t *testing.T) {
 	}
 }
 
+// The front page invites its readers to a race on day 3.
+func TestReadmeInvitation(t *testing.T) {
+	races, err := players[playNothing].play("hard", 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	readme := strings.Join(strings.Fields(read(t, "README.md")), " ")
+	if want := fmt.Sprintf("?race=hard-3&paid=222): 222 extra, against %.0f for the hard computer", races[2].Rival.Extra); !strings.Contains(readme, want) {
+		t.Errorf("the README should say %q", want)
+	}
+}
+
 func TestRaceVerdict(t *testing.T) {
 	for want, c := range map[string][2]float64{
 		"Yes: the best of these ways to play beat the hard computer in 71% of the races. Without waiting, nobody ever beat it.":                 {0.71, 0},

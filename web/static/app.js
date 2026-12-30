@@ -184,6 +184,18 @@ function outcome({ result, you, rival }) {
   return `${winner}: you paid ${whole(you.extra)} extra, and the computer ${whole(rival.extra)}.`;
 }
 
+// A link from a friend asks for a race on the day that the friend played, such as
+// ?race=hard-4711&paid=222. They paid so much extra.
+const link = new URLSearchParams(location.search);
+const [, level, day] = /^(easy|hard)-(\d{1,15})$/.exec(link.get("race")) ?? [];
+const friend = level && { level, seed: Number(day), paid: /^-?\d{1,7}$/.test(link.get("paid")) ? Number(link.get("paid")) : null };
+const dared = () => friend?.paid != null && friend.level === state.race.level && friend.seed === state.seed;
+
+function comparison({ you }) {
+  const text = `The friend who sent you this day paid ${whole(friend.paid)} extra`, more = Math.round(you.extra) - friend.paid;
+  return text + (more < 0 ? ", so you did better." : more ? ", which is better." : " as well.");
+}
+
 let phase; // none, ready, running or over
 
 function showPhase(next) {
@@ -193,6 +205,8 @@ function showPhase(next) {
   for (const el of box.querySelectorAll("[data-in]")) el.hidden = !el.dataset.in.split(" ").includes(phase);
   document.body.classList.toggle("racing", phase === "running");
   $("value").hidden = $("shake").hidden = phase === "ready" || phase === "running";
+  $("race-link").hidden = true;
+  $("race-share").textContent = "Challenge a friend";
   // The button that was pressed is gone, so the keyboard goes on to the next one. At
   // the end that is the result, so that one more press does not start a new race.
   const target = phase === "over" ? $("race-result") : box.querySelector(`[data-in~="${phase}"] .main`);
@@ -205,6 +219,7 @@ function renderRace() {
   if (race) {
     set($("race-result"), outcome(race));
     set($("race-tip"), race.tip);
+    set($("race-friend"), race.result && dared() ? comparison(race) : "");
   }
   const next = !race ? "none" : race.result ? "over" : state.paused && race.ends_in === race.seconds ? "ready" : "running";
   if (next !== phase) showPhase(next);
@@ -214,6 +229,8 @@ function renderRace() {
   set($("race-shares"), whole(race.shares));
   set($("race-time"), `You have ${plural(race.seconds / 60, "minute")} in the market. At ${state.speed}× speed that takes ${seconds < 60 ? plural(Math.round(seconds), "second") : plural(Math.round(seconds / 60), "minute")}.`);
   set($("race-rival"), `The computer does the same on the same day, in a market of its own. ${race.level === "hard" ? "It waits until someone sells to it." : "It buys a little every second, at the price that sellers ask."}`);
+  $("race-dare").hidden = !dared();
+  if (dared()) set($("race-dare"), `The friend who sent you this day paid ${whole(friend.paid)} extra. Can you do better?`);
   set($("race-left"), phase === "over" ? "" : `${minutes(race.ends_in)} left`);
   set($("race-record"), `You have won ${race.won} of ${plural(race.played, "race")} against the ${race.level} computer.`);
   set($("race-other"), race.level === "hard" ? "Easy computer" : "Hard computer");
@@ -252,6 +269,22 @@ for (const button of document.querySelectorAll("[data-race]")) {
 $("race-new").addEventListener("click", () => race(state.race.level)());
 $("race-again").addEventListener("click", () => race(state.race.level, state.seed)());
 $("race-other").addEventListener("click", () => race(state.race.level === "hard" ? "easy" : "hard")());
+$("race-share").addEventListener("click", async () => {
+  const { race: { level, shares, you, rival }, seed } = state;
+  const url = `${document.querySelector("link[rel=canonical]").href}?race=${level}-${seed}&paid=${Math.round(you.extra)}`;
+  const text = `I paid ${whole(you.extra)} extra for ${whole(shares)} shares, and the ${level} computer paid ${whole(rival.extra)}. Can you do better on the same day?`;
+  try {
+    if (navigator.share) {
+      await navigator.share({ title: document.title, text, url });
+    } else {
+      await navigator.clipboard.writeText(`${text} ${url}`);
+      $("race-share").textContent = "Link copied";
+    }
+  } catch (err) {
+    if (err.name === "AbortError") return; // they changed their mind
+    Object.assign($("race-link"), { href: url, textContent: url, hidden: false });
+  }
+});
 $("go").addEventListener("click", () => request({ op: "pause", paused: false }, "race-error"));
 $("wait").addEventListener("click", () => request({ op: "wait", side: "buy", qty: Math.min(lot(), missing()) }, "race-error"));
 $("take").addEventListener("click", async () => {
@@ -398,3 +431,4 @@ const resized = new ResizeObserver(([entry]) => {
 });
 resized.observe($("chart"));
 showFields();
+if (friend) race(friend.level, friend.seed)();

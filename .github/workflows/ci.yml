@@ -25,6 +25,8 @@ jobs:
         run: |
           scripts/build-site.sh site
           node scripts/check-site.mjs site
+      - name: Play a race on the page in a real browser
+        run: node scripts/check-page.mjs site
       - name: Keep it for the website
         if: github.event_name == 'push'
         uses: actions/upload-pages-artifact@v5

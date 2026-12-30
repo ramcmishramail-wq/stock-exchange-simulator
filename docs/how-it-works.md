@@ -86,7 +86,8 @@ can be replayed as far as it goes.
 
 Replaying a journal gives the same result on any computer, because it only uses whole numbers. The
 simulated traders use floating point, so the same seed gives the same day on the same kind of
-processor, but not always across different kinds.
+processor, but not always across different kinds. In the browser it is the same day for everyone, because
+WebAssembly calculates in the same way on every processor.
 
 ## The simulated traders
 
@@ -147,6 +148,11 @@ simple ways to play beat them, and how often.
 
 During a race the true value is hidden, nobody can release news, and you have to spread your order over time
 yourself.
+
+A link can hold a race, such as
+[`?race=hard-3&paid=222`](https://ramcmishramail-wq.github.io/stock-exchange-simulator/?race=hard-3&paid=222).
+It opens the day with seed 3 against the hard computer, and someone who paid 222 extra. "Challenge a friend"
+makes such a link after a race.
 
 ### Your own traders
 

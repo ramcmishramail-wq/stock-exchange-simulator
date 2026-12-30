@@ -84,6 +84,25 @@ func TestPageAndItsFiles(t *testing.T) {
 	if code, _ := get(t, srv.URL+"/nothing"); code != 404 {
 		t.Errorf("missing file gave %d", code)
 	}
+	_, page := get(t, srv.URL)
+	_, manifest := get(t, srv.URL+"/manifest.json")
+	files := regexp.MustCompile(`(?:href|src)="([^":]+)"`).FindAllStringSubmatch(page, -1)
+	icons := regexp.MustCompile(`"src": "([^"]+)"`).FindAllStringSubmatch(manifest, -1)
+	if len(files) != 5 || len(icons) != 2 || !json.Valid([]byte(manifest)) {
+		t.Errorf("the page names %d files, and the manifest %d icons", len(files), len(icons))
+	}
+	for _, m := range slices.Concat(files, icons) {
+		if code, _ := get(t, srv.URL+"/"+m[1]); code != 200 {
+			t.Errorf("%s gave %d", m[1], code)
+		}
+	}
+	// Shared links and their pictures lead to the website, from wherever they come.
+	const home = "https://ramcmishramail-wq.github.io/stock-exchange-simulator/"
+	for _, want := range []string{`<link rel="canonical" href="` + home + `">`, `"og:url" content="` + home + `"`, `"og:image" content="` + home + `preview.png"`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page lacks %s", want)
+		}
+	}
 }
 
 func TestPageOffersEveryScenario(t *testing.T) {

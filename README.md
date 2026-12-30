@@ -113,7 +113,9 @@ These simple ways to play were tried in 120 races each, by a program that presse
 | Wait at the best price with 1,000 | 328 ± 14 | 100% | 49% |
 | The same, but only while you are not ahead of time | 291 ± 14 | 99% | 71% |
 
-The shares are worth about 2 million. Can you find a better way?
+The shares are worth about 2 million. Can you find a better way? When you have, send a friend a link to the
+same day with your score to beat. [Here is one to start with](https://ramcmishramail-wq.github.io/stock-exchange-simulator/?race=hard-3&paid=222):
+222 extra, against 344 for the hard computer.
 
 ## Who pays for a very fast trader?
 
@@ -210,7 +212,8 @@ is a small market maker that does this.
 - Every push rebuilds the [results page](docs/results.md) from nothing, and fails if one character
   differs from the published one. It also runs every command in the
   [strategy guide](docs/your-own-strategy.md) again and compares the output.
-- The version that runs in the browser is built, and then used to trade and to play a race.
+- The version that runs in the browser is built, and a race is played in it by pressing the buttons on
+  the page.
 
 ```sh
 go test ./...
