@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ramcmishramail-wq/stock-exchange-simulator/algo"
 	"github.com/ramcmishramail-wq/stock-exchange-simulator/engine"
 	"github.com/ramcmishramail-wq/stock-exchange-simulator/journal"
 	"github.com/ramcmishramail-wq/stock-exchange-simulator/sim"
@@ -60,9 +59,10 @@ func TestRaceBegins(t *testing.T) {
 
 // Whoever does exactly what the computer does must end up exactly where it does.
 func TestRaceWithEqualTradesIsATie(t *testing.T) {
-	for level, waits := range levels {
+	for level, order := range levels {
 		m := startRace(t, level, 4)
-		you := algo.Order{Side: engine.Buy, Shares: raceShares, Seconds: raceSeconds, Patient: waits}.New(m.sim.You())
+		order.Side, order.Shares, order.Seconds = engine.Buy, raceShares, raceSeconds
+		you := order.New(m.sim.You())
 		half := m.steps(t, raceSeconds/2, you.Act)
 		if half.EndsIn != raceSeconds/2 || half.Result != "" || half.You != half.Rival || half.You.Shares < 8_000 || half.You.Shares > 12_000 {
 			t.Errorf("%s: half way it is %+v", level, half)
@@ -175,8 +175,8 @@ func TestRaceRules(t *testing.T) {
 	refused(pieces("buy", 1_000, 60, true), "yourself")
 	refused(Request{Op: "news", Bps: 60}, "during a race")
 	refused(Request{Op: "dump"}, "during a race")
-	refused(Request{Op: "race", Level: "cheat"}, "choose easy or hard")
-	refused(Request{Op: "race"}, "choose easy or hard")
+	refused(Request{Op: "race", Level: "cheat"}, "choose easy, hard or expert")
+	refused(Request{Op: "race"}, "choose easy, hard or expert")
 	value := func() float64 { b := m.Snapshot(30, 60).Bars; return b[len(b)-1].Value }
 	if m.steps(t, 10, nil); value() != 0 {
 		t.Error("the true value can be seen during a race")

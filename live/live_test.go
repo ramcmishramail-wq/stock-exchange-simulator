@@ -77,6 +77,27 @@ func TestTradingByHand(t *testing.T) {
 
 func (r Request) at(stop int64) Request { r.Stop = stop; return r }
 
+func TestBookShowsWhatIsYours(t *testing.T) {
+	m := open(t, "normal")
+	before := m.Snapshot(30, 60)
+	bid, ask := before.Bids[0], before.Asks[0]
+	if want := float64(bid.Qty) / float64(bid.Qty+ask.Qty); before.Buyers != want {
+		t.Errorf("%v of the waiting shares are for buying, want %v", before.Buyers, want)
+	}
+	// Only the visible part of an order is in the book.
+	r := order("buy", "limit", 1_000, bid.Price)
+	r.Display = 300
+	m.must(t, r)
+	m.must(t, order("sell", "stop", 200, 0).at(bid.Price-100))
+	s := m.Snapshot(30, 60)
+	if l := s.Bids[0]; l.Yours != 300 || l.Qty != bid.Qty+300 || s.Asks[0] != ask {
+		t.Errorf("the best prices are %+v and %+v", l, s.Asks[0])
+	}
+	if s.Buyers != before.Buyers {
+		t.Errorf("your own order changed the share of buyers from %v to %v", before.Buyers, s.Buyers)
+	}
+}
+
 func TestOneNoteForAllTradesOfAnOrder(t *testing.T) {
 	m := open(t, "normal")
 	m.must(t, order("buy", "market", 8_000, 0))

@@ -388,6 +388,16 @@ func (m *model) depth(side Side) []Level {
 	return out
 }
 
+// waiting is how many shares anyone but one owner shows at the first of these levels.
+func (m *model) waiting(side Side, levels []Level, without int32) (shares int64) {
+	for _, o := range m.book {
+		if o.c.Side == side && o.c.Price == levels[0].Price && o.c.Owner != without {
+			shares += o.shown
+		}
+	}
+	return shares
+}
+
 func render(evs []Event) []string {
 	var out []string
 	for _, e := range evs {
@@ -456,6 +466,18 @@ func compare(t *testing.T, cfg Config, commands func(nextID uint64) (Command, bo
 		bids, asks := e.Depth(1000)
 		if !slices.Equal(bids, m.depth(Buy)) || !slices.Equal(asks, m.depth(Sell)) {
 			t.Fatalf("command %d: depth\n got %v %v\nwant %v %v", i, bids, asks, m.depth(Buy), m.depth(Sell))
+		}
+		for owner := range int32(6) { // owners 1 to 5 trade, so 0 leaves nobody out
+			gotBids, gotAsks := e.Waiting(owner)
+			wantBids, wantAsks := m.waiting(Buy, bids, owner), m.waiting(Sell, asks, owner)
+			if gotBids != wantBids || gotAsks != wantAsks {
+				t.Fatalf("command %d: without owner %d, %d and %d shares are waiting, want %d and %d", i, owner, gotBids, gotAsks, wantBids, wantAsks)
+			}
+		}
+		for _, o := range m.book {
+			if got, _ := e.Order(o.id); got.Qty != o.qty || got.Shown != o.shown {
+				t.Fatalf("command %d: %+v, want %d shares with %d shown", i, got, o.qty, o.shown)
+			}
 		}
 		if e.phase == Continuous && len(bids) > 0 && len(asks) > 0 && bids[0].Price >= asks[0].Price {
 			t.Fatalf("command %d: book is crossed in continuous trading: %v %v", i, bids[0], asks[0])

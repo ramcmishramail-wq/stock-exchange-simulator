@@ -117,8 +117,11 @@ shares falls due every second:
 - **A patient order** waits at the best price on its own side, with up to a minute's worth of shares more
   than are due. It keeps its place in the queue for as long as that is the best price and at least half of
   what should be waiting is still there. Only what is more than a minute late is taken from the other side.
+- **A patient order that watches** also looks who else is waiting, as often as you like. If less than 30% of
+  the others' shares at the two best prices are on its own side, it steps back until the next look. The price
+  is [likely to move its way](results.md#does-the-order-book-show-where-the-price-goes-next).
 
-Both wait while an auction runs, and both trade whatever is left when their time is up.
+All of them wait while an auction runs, and trade whatever is left when their time is up.
 [The results](results.md#what-does-it-cost-to-buy-a-lot-of-shares) show what this saves.
 
 ### The market without you
@@ -142,9 +145,9 @@ wait, that middle price rises as well, so bad luck with the price does not count
 When time is up, your waiting orders are cancelled. Shares that are still missing are bought at once, and
 shares that you have too many of are sold at once.
 
-The easy computer is an impatient [large order](#large-orders), and the hard one is a patient one. Both keep
-to that plan whatever happens in the market. [The results](results.md#can-you-beat-the-computer) show which
-simple ways to play beat them, and how often.
+The easy computer is an impatient [large order](#large-orders), and the hard one is a patient one. The expert
+is a patient one that watches who else is waiting, ten times a second.
+[The results](results.md#can-you-beat-the-computer) show which simple ways to play beat them, and how often.
 
 During a race the true value is hidden, nobody can release news, and you have to spread your order over time
 yourself.

@@ -11,7 +11,7 @@ import (
 )
 
 func TestDaysAreTheSameUntilTheBuyingBegins(t *testing.T) {
-	without, with := plan{}.play(1), plan{20_000, 5, false}.play(1)
+	without, with := plan{}.play(1, buyDay), plan{shares: 20_000, minutes: 5}.play(1, buyDay)
 	if !slices.Equal(without.prices[:buyFrom], with.prices[:buyFrom]) {
 		t.Error("the days differ before the buying begins")
 	}

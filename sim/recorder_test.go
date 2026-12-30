@@ -7,13 +7,14 @@ import (
 	"github.com/ramcmishramail-wq/stock-exchange-simulator/engine"
 )
 
-// diary is a plain record of a day: every trade, and one reading a second. The test
+// diary is a plain record of a day: every trade, and what waits at every step. The test
 // below works out all measurements from it a second time, straight from their
 // definitions, and compares them with the recorder's.
 type diary struct {
 	trades  []diaryTrade
-	seconds []diarySecond
-	signs   []float64 // the direction of each order that traded at once
+	steps   []diaryReading
+	seconds []diaryReading // every tenth of the steps
+	signs   []float64      // the direction of each order that traded at once
 }
 
 type diaryTrade struct {
@@ -25,7 +26,7 @@ type diaryTrade struct {
 	afterHalt         bool // the auction that ended a halt
 }
 
-type diarySecond struct {
+type diaryReading struct {
 	mid, value           float64
 	auction              bool
 	bid, ask, bids, asks float64
@@ -58,11 +59,52 @@ func write(s *Sim) *diary {
 }
 
 func (d *diary) read(s *Sim) {
-	x := diarySecond{mid: s.Mid(), value: s.Value(), auction: s.auction()}
+	x := diaryReading{mid: s.Mid(), value: s.Value(), auction: s.auction()}
 	if bids, asks := s.Venue.Engine.Depth(1); len(bids) > 0 && len(asks) > 0 {
 		x.bid, x.bids, x.ask, x.asks = float64(bids[0].Price), float64(bids[0].Qty), float64(asks[0].Price), float64(asks[0].Qty)
 	}
-	d.seconds = append(d.seconds, x)
+	d.steps = append(d.steps, x)
+	if len(d.steps)%StepsPerSecond == 0 {
+		d.seconds = append(d.seconds, x)
+	}
+}
+
+// moves returns the forecasts: for each step from which the middle price stays the
+// same until it moves, the reading half way.
+func (d *diary) moves() [10]Forecast {
+	var up, after [10][]float64
+	middle := func(i int) float64 {
+		if x := d.steps[i]; !x.auction && x.bid > 0 && x.ask > 0 {
+			return (x.bid + x.ask) / 2
+		}
+		return 0
+	}
+	for from := 0; from < len(d.steps); {
+		to := from + 1
+		for to < len(d.steps) && middle(to) == middle(from) {
+			to++
+		}
+		if to < len(d.steps) && middle(from) > 0 && middle(to) > 0 {
+			half := (from + to) / 2
+			x := d.steps[half]
+			tenth := min(9, int(x.bids/(x.bids+x.asks)*10+1e-9))
+			went := 0.0
+			if middle(to) > middle(from) {
+				went = 1
+			}
+			up[tenth] = append(up[tenth], went)
+			// Step 0 is the first tenth of a second, so half is (half + 1) / 10 seconds in.
+			if at := (half+1)/StepsPerSecond + 10; at < len(d.seconds) && !d.seconds[at].auction {
+				after[tenth] = append(after[tenth], (d.seconds[at].mid/middle(from)-1)*1e4)
+			}
+		}
+		from = to
+	}
+	var out [10]Forecast
+	for i := range out {
+		out[i] = Forecast{int64(len(up[i])), average(up[i]), average(after[i])}
+	}
+	return out
 }
 
 func average(xs []float64) float64 {
@@ -101,9 +143,7 @@ func TestMeasurementsFromAPlainRecord(t *testing.T) {
 			r, d := Record(s), write(s)
 			for s.Step() {
 				r.Sample()
-				if s.Steps()%StepsPerSecond == 0 {
-					d.read(s)
-				}
+				d.read(s)
 			}
 			m := r.Metrics()
 
@@ -200,6 +240,17 @@ func TestMeasurementsFromAPlainRecord(t *testing.T) {
 				if math.IsNaN(c.want) || math.Abs(c.got-c.want) > 1e-6*max(1, math.Abs(c.want)) {
 					t.Errorf("%s: the recorder says %v, and the plain record %v", c.name, c.got, c.want)
 				}
+			}
+			looks := int64(0)
+			for i, want := range d.moves() {
+				got := m.Forecasts[i]
+				looks += got.Looks
+				if got.Looks != want.Looks || math.Abs(got.Up-want.Up) > 1e-9 || math.Abs(got.After-want.After) > 1e-6 {
+					t.Errorf("forecast %d: the recorder says %+v, and the plain record %+v", i, got, want)
+				}
+			}
+			if looks < 2_000 {
+				t.Errorf("only %d looks at the book", looks)
 			}
 			if (m.SellerCost == 0) != (sold == 0) || (m.Halts > 0) != (reopened > 0) {
 				t.Errorf("%d halts, but %.0f shares sold in distress and %.0f traded after halts", m.Halts, sold, reopened)

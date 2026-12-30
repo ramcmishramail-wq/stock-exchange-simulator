@@ -33,6 +33,7 @@ const (
 	playWaitWithMany
 	playWait
 	playWaitOnTime
+	playLikeTheExpert
 )
 
 var players = []player{
@@ -51,12 +52,20 @@ var players = []player{
 	playWait: {"Wait with 1,000, and press again every 20 seconds", 20, func(_ live.Snapshot, missing int64) live.Request {
 		return wait(1_000, missing)
 	}},
-	playWaitOnTime: {"The same, but cancel while you are ahead of time", 20, func(s live.Snapshot, missing int64) live.Request {
-		if passed := s.Race.Seconds - s.Race.EndsIn; s.Race.You.Shares*s.Race.Seconds > s.Race.Shares*(passed+20) {
+	playWaitOnTime: {"The same, but cancel while you are ahead of time", 20, waitOnTime},
+	playLikeTheExpert: {"The same, but also cancel while mostly sellers are waiting", 20, func(s live.Snapshot, missing int64) live.Request {
+		if s.Buyers < 0.3 {
 			return live.Request{Op: "cancel-all"}
 		}
-		return wait(1_000, missing)
+		return waitOnTime(s, missing)
 	}},
+}
+
+func waitOnTime(s live.Snapshot, missing int64) live.Request {
+	if passed := s.Race.Seconds - s.Race.EndsIn; s.Race.You.Shares*s.Race.Seconds > s.Race.Shares*(passed+20) {
+		return live.Request{Op: "cancel-all"}
+	}
+	return wait(1_000, missing)
 }
 
 // play races once a day against the computer, with the requests that the buttons on
@@ -95,12 +104,12 @@ func (p player) play(level string, days int) ([]live.Race, error) {
 func paidExtra(r live.Race) float64  { return r.You.Extra }
 func rivalExtra(r live.Race) float64 { return r.Rival.Extra }
 
-// beaten is the share of the days on which one side paid less than a rival did on
+// beaten is the share of the days on which someone paid less than a computer did on
 // the same days. Only whole units count, as on the screen.
-func beaten(days, rivals []live.Race) float64 {
+func beaten(days []live.Race, paid func(live.Race) float64, computer []live.Race) float64 {
 	won := 0.0
 	for i := range days {
-		if math.Round(days[i].You.Extra) < math.Round(rivals[i].Rival.Extra) {
+		if math.Round(paid(days[i])) < math.Round(rivalExtra(computer[i])) {
 			won++
 		}
 	}
@@ -110,54 +119,91 @@ func beaten(days, rivals []live.Race) float64 {
 func (r *report) race() error {
 	r.progress("races against the computer")
 	days := 3 * r.seeds
-	hard := make([][]live.Race, len(players))
-	var easy []live.Race
-	err := each(len(players)+1, func(i int) (err error) {
-		if i == len(players) {
-			// Nobody's orders reach the other's market, so one game shows what the
-			// easy computer pays on these days, whoever plays against it.
+	played := make([][]live.Race, len(players)) // against the hard computer
+	var easy, expert []live.Race
+	err := each(len(players)+2, func(i int) (err error) {
+		// Nobody's orders reach the other's market, so one game shows what a computer
+		// pays on these days, whoever plays against it.
+		switch i {
+		case len(players):
 			easy, err = players[playNothing].play("easy", days)
-			return err
+		case len(players) + 1:
+			expert, err = players[playNothing].play("expert", days)
+		default:
+			played[i], err = players[i].play("hard", days)
 		}
-		hard[i], err = players[i].play("hard", days)
 		return err
 	})
 	if err != nil {
 		return err
 	}
-	best, atOnce := 0.0, 0.0
-	for i := range players {
-		best = max(best, beaten(hard[i], hard[i]))
+	hard := played[playNothing]
+	best, atOnce := 0, 0.0
+	for i, races := range played {
+		if Average(races, paidExtra).Mean < Average(played[best], paidExtra).Mean {
+			best = i
+		}
 		if i <= playBuyNow {
-			atOnce = max(atOnce, beaten(hard[i], hard[i]))
+			atOnce = max(atOnce, beaten(races, paidExtra, hard), beaten(races, paidExtra, expert))
 		}
 	}
 	race := easy[0]
 	r.p("## Can you beat the computer?\n")
-	r.p("**%s**\n", raceVerdict(best, atOnce))
-	r.p("In the live view you can race the computer. You both buy %s shares in %d minutes of the same normal day, each in a market of your own. What counts is what the shares cost extra: what you pay above the price at the same moments without you, fees included. So it does not matter if the price happens to rise. The easy computer buys a little every second at the price that sellers ask. The hard one waits at the best price until someone sells to it, and pays more only when it is late.\n",
+	r.p("**%s**\n", raceVerdict(beaten(played[best], paidExtra, hard), beaten(played[best], paidExtra, expert), atOnce))
+	r.p("In the live view you can race the computer. You both buy %s shares in %d minutes of the same normal day, each in a market of your own. What counts is what the shares cost extra: what you pay above the price at the same moments without you, fees included. So it does not matter if the price happens to rise.\n",
 		whole(float64(race.Shares)), race.Seconds/60)
+	r.p("The easy computer buys a little every second at the price that sellers ask. The hard one waits at the best price until someone sells to it, and pays more only when it is late. The expert does the same, but steps back [while mostly sellers are waiting](#can-a-buyer-use-the-hint).\n")
 	r.p("Here simple ways to play were tried in %d races each. They press the same buttons that you have.\n", days)
-	r.p("| What you do | Paid extra | Beats the easy computer | Beats the hard computer |\n|---|---:|---:|---:|")
-	for i, p := range players {
-		r.p("| %s | %s | %.0f%% | %.0f%% |", p.name, show("%.0f", Average(hard[i], paidExtra)), 100*beaten(hard[i], easy), 100*beaten(hard[i], hard[i]))
+	r.p("| What you do | Paid extra | Beats the easy computer | Beats the hard one | Beats the expert |\n|---|---:|---:|---:|---:|")
+	computers := [][]live.Race{easy, hard, expert}
+	line := func(name string, races []live.Race, paid func(live.Race) float64, itself int) {
+		text := fmt.Sprintf("| %s | %s |", name, show("%.0f", Average(races, paid)))
+		for i, computer := range computers {
+			if i == itself {
+				text += " – |"
+			} else {
+				text += fmt.Sprintf(" %.0f%% |", 100*beaten(races, paid, computer))
+			}
+		}
+		r.p("%s", text)
 	}
-	r.p("| *The easy computer* | %s | | |", show("%.0f", Average(easy, rivalExtra)))
-	r.p("| *The hard computer* | %s | | |\n", show("%.0f", Average(hard[playNothing], rivalExtra)))
-	r.p("The extra is in units of the currency, for shares worth about 2 million. Waiting with 1,000 cost %s less than buying 1,000 now. Waiting with 5,000 cost %s more than with 1,000, because so many shares at a time push the price up. And not running ahead of time saved another %s.\n",
-		show("%.0f", Difference(hard[playBuyNow], hard[playWait], paidExtra)),
-		show("%.0f", Difference(hard[playWaitWithMany], hard[playWait], paidExtra)),
-		show("%.0f", Difference(hard[playWait], hard[playWaitOnTime], paidExtra)))
+	for i, p := range players {
+		line(p.name, played[i], paidExtra, -1)
+	}
+	for i, name := range []string{"easy", "hard", "expert"} {
+		line("*The "+name+" computer*", computers[i], rivalExtra, i)
+	}
+	r.p("\nThe extra is in units of the currency, for shares worth about 2 million. Waiting with 1,000 cost %s less than buying 1,000 now. Waiting with 5,000 cost %s more than with 1,000, because so many shares at a time push the price up. And not running ahead of time saved another %s.\n",
+		show("%.0f", Difference(played[playBuyNow], played[playWait], paidExtra)),
+		show("%.0f", Difference(played[playWaitWithMany], played[playWait], paidExtra)),
+		show("%.0f", Difference(played[playWait], played[playWaitOnTime], paidExtra)))
+	r.p("%s\n", copyVerdict(Difference(hard, expert, rivalExtra), Difference(played[playLikeTheExpert], played[playWaitOnTime], paidExtra)))
 	return nil
 }
 
-func raceVerdict(best, atOnce float64) string {
-	text := fmt.Sprintf("Yes: the best of these ways to play beat the hard computer in %.0f%% of the races.", 100*best)
-	if best < 0.5 {
-		text = fmt.Sprintf("Not often: even the best of these ways to play beat the hard computer in only %.0f%% of the races.", 100*best)
+// raceVerdict says how often the best way to play beat the hard computer and the
+// expert, and how often anyone who does not wait beat one of them.
+func raceVerdict(hard, expert, atOnce float64) string {
+	text := "Yes: the best"
+	if hard < 0.5 {
+		text = "Not often: even the best"
 	}
+	text += fmt.Sprintf(" of these ways to play beat the hard computer in %.0f%% of the races, and the expert in %.0f%%.", 100*hard, 100*expert)
 	if atOnce == 0 {
-		return text + " Without waiting, nobody ever beat it."
+		return text + " Without waiting, nobody ever beat either of them."
 	}
-	return text + fmt.Sprintf(" Without waiting, it was beaten in at most %.0f%%.", 100*atOnce)
+	return text + fmt.Sprintf(" Without waiting, they were beaten in at most %.0f%%.", 100*atOnce)
+}
+
+// copyVerdict compares what stepping back saves the expert with what it costs someone
+// who does the same by hand.
+func copyVerdict(saved, more Estimate) string {
+	text := fmt.Sprintf("Stepping back made the expert %s cheaper than the hard computer.", show("%.0f", saved))
+	switch direction(more) {
+	case 1:
+		return text + fmt.Sprintf(" But do not copy it by hand. Someone who looks every 20 seconds stays away too long, still needs many shares when time is up, and paid %s more.", show("%.0f", more))
+	case -1:
+		return text + fmt.Sprintf(" It works by hand as well: with a look every 20 seconds it saved %s.", show("%.0f", Estimate{-more.Mean, more.Err}))
+	}
+	return text + " By hand, with a look every 20 seconds, it made no clear difference."
 }

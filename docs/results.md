@@ -100,24 +100,30 @@ When the order over 20 minutes ended, it had pushed the price up by 9.3 ± 0.5 b
 
 ## Can you beat the computer?
 
-**Yes: the best of these ways to play beat the hard computer in 71% of the races. Without waiting, nobody ever beat it.**
+**Yes: the best of these ways to play beat the hard computer in 71% of the races, and the expert in 42%. Without waiting, nobody ever beat either of them.**
 
-In the live view you can race the computer. You both buy 20,000 shares in 10 minutes of the same normal day, each in a market of your own. What counts is what the shares cost extra: what you pay above the price at the same moments without you, fees included. So it does not matter if the price happens to rise. The easy computer buys a little every second at the price that sellers ask. The hard one waits at the best price until someone sells to it, and pays more only when it is late.
+In the live view you can race the computer. You both buy 20,000 shares in 10 minutes of the same normal day, each in a market of your own. What counts is what the shares cost extra: what you pay above the price at the same moments without you, fees included. So it does not matter if the price happens to rise.
+
+The easy computer buys a little every second at the price that sellers ask. The hard one waits at the best price until someone sells to it, and pays more only when it is late. The expert does the same, but steps back [while mostly sellers are waiting](#can-a-buyer-use-the-hint).
 
 Here simple ways to play were tried in 120 races each. They press the same buttons that you have.
 
-| What you do | Paid extra | Beats the easy computer | Beats the hard computer |
-|---|---:|---:|---:|
-| Do nothing, so that everything is bought when time is up | 1,155 ± 32 | 2% | 0% |
-| Buy now, everything | 1,087 ± 21 | 4% | 0% |
-| Buy now, 1,000 every 30 seconds | 659 ± 14 | 53% | 0% |
-| Wait with 5,000, and press again every 20 seconds | 690 ± 31 | 49% | 16% |
-| Wait with 1,000, and press again every 20 seconds | 328 ± 14 | 100% | 49% |
-| The same, but cancel while you are ahead of time | 291 ± 14 | 99% | 71% |
-| *The easy computer* | 671 ± 12 | | |
-| *The hard computer* | 342 ± 12 | | |
+| What you do | Paid extra | Beats the easy computer | Beats the hard one | Beats the expert |
+|---|---:|---:|---:|---:|
+| Do nothing, so that everything is bought when time is up | 1,155 ± 32 | 2% | 0% | 0% |
+| Buy now, everything | 1,087 ± 21 | 4% | 0% | 0% |
+| Buy now, 1,000 every 30 seconds | 659 ± 14 | 53% | 0% | 0% |
+| Wait with 5,000, and press again every 20 seconds | 690 ± 31 | 49% | 16% | 8% |
+| Wait with 1,000, and press again every 20 seconds | 328 ± 14 | 100% | 49% | 31% |
+| The same, but cancel while you are ahead of time | 291 ± 14 | 99% | 71% | 42% |
+| The same, but also cancel while mostly sellers are waiting | 384 ± 17 | 94% | 45% | 28% |
+| *The easy computer* | 671 ± 12 | – | 0% | 0% |
+| *The hard computer* | 342 ± 12 | 100% | – | 25% |
+| *The expert computer* | 274 ± 14 | 100% | 74% | – |
 
 The extra is in units of the currency, for shares worth about 2 million. Waiting with 1,000 cost 330 ± 14 less than buying 1,000 now. Waiting with 5,000 cost 362 ± 29 more than with 1,000, because so many shares at a time push the price up. And not running ahead of time saved another 38 ± 9.
+
+Stepping back made the expert 68 ± 9 cheaper than the hard computer. But do not copy it by hand. Someone who looks every 20 seconds stays away too long, still needs many shares when time is up, and paid 93 ± 14 more.
 
 ## What market makers change
 
@@ -176,6 +182,41 @@ Real share prices have some well-known habits. Returns here are over ten seconds
 Three habits show up: large moves are more common than a bell curve allows (excess kurtosis above 0), quiet and busy spells cluster, and buys tend to follow buys. The last two are weak, though: an autocorrelation of 1 is a perfect link, and 0 is none. One habit is missing: returns should be close to unpredictable, but here a move tends to continue for some seconds. The next section looks for the reason.
 
 ![Price and true value over one day](images/day.svg)
+
+### Does the order book show where the price goes next?
+
+**Yes. When more than nine tenths of the shares waiting at the best prices were for buying, the next move was up in 80% of the cases.**
+
+Real markets give such hints too. [Gould and Bonart](https://arxiv.org/abs/1512.03492) studied ten shares on Nasdaq in 2014. They looked at the order book once between every two moves of the middle price, and worked out how often the next move was up. The same was done here. No trader was changed for it, and none of them looks at how many shares are waiting.
+
+![The waiting orders show where the price is likely to go next](images/book.svg)
+
+The simulated share lies between the two real ones. Microsoft's best prices were 1.3 cents apart on average, close to the smallest step of one cent. So its price mostly moves when the shares on one side run out, and the shorter queue tends to run out first. Google's were 36 cents apart, and there a new order in between can move the price as well. Here they are 1.7 steps apart.
+
+| Waiting shares that are for buying | Looks per day | The next move is up | The price ten seconds later (bp) |
+|---|---:|---:|---:|
+| 0% to 10% | 821 | 19.4 ± 0.2% | -1.00 ± 0.03 |
+| 10% to 20% | 1,783 | 28.1 ± 0.2% | -0.67 ± 0.02 |
+| 20% to 30% | 2,305 | 36.0 ± 0.2% | -0.43 ± 0.02 |
+| 30% to 40% | 2,154 | 42.4 ± 0.3% | -0.24 ± 0.03 |
+| 40% to 50% | 1,933 | 46.7 ± 0.2% | -0.08 ± 0.03 |
+| 50% to 60% | 2,786 | 51.5 ± 0.2% | 0.08 ± 0.02 |
+| 60% to 70% | 2,473 | 57.8 ± 0.2% | 0.28 ± 0.02 |
+| 70% to 80% | 2,014 | 63.2 ± 0.3% | 0.43 ± 0.03 |
+| 80% to 90% | 2,155 | 70.9 ± 0.3% | 0.68 ± 0.03 |
+| 90% to 100% | 957 | 80.3 ± 0.3% | 1.02 ± 0.04 |
+
+Buying at once and selling at once again costs 2.3 bp, for the spread and two fees. Even in the last row, the price was only 1.0 bp higher after ten seconds. So the hint is real, but too small to pay for a trade of its own.
+
+### Can a buyer use the hint?
+
+**Yes, but only a quick one. Stepping back while mostly sellers were waiting saved 21% of the cost with ten looks a second. With a look every 20 seconds it made no clear difference.**
+
+Someone who wants to buy anyway does not have to trade twice to use the hint. Here a buyer wants 20,000 shares in 10 minutes, waits at the best price, and pays more only when it is late. That costs 1.48 ± 0.05 bp above the price on the same day without the buyer. If fewer than 30% of the other shares at the best prices are for buying, the price is likely to fall, and the shares will soon be cheaper. So the buyer steps back until the next look.
+
+![How much the hint saves a buyer](images/hint.svg)
+
+The price moves every 1.2 seconds on average, so the hint is soon out of date. Whoever steps back because of an old one gives up a place in the queue for nothing. The expert computer in [the race](#can-you-beat-the-computer) looks ten times a second.
 
 ## What one fast trader changes
 

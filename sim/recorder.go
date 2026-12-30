@@ -13,8 +13,10 @@ const (
 	DaySeconds = 22_500
 	// impactAfter is how long after a trade its price impact is measured.
 	impactAfter = 30 // seconds
-	returnEvery = 10 // seconds between prices when measuring returns
-	bps         = 1e4
+	// forecastAfter is how long after a look at the order book the price is read again.
+	forecastAfter = 10 // seconds
+	returnEvery   = 10 // seconds between prices when measuring returns
+	bps           = 1e4
 )
 
 // Recorder measures a session as it runs. Create it before the first step.
@@ -43,6 +45,8 @@ type Recorder struct {
 	worst   float64
 	oneSide int64 // seconds of continuous trading without both sides
 	secs    int64
+	since   []look // one for every step since the middle price last moved
+	looks   []look // half way between two moves
 }
 
 type aggression struct {
@@ -50,6 +54,14 @@ type aggression struct {
 	sign       float64
 	price, mid float64
 	qty        float64
+}
+
+// look is what a glance at the best prices shows.
+type look struct {
+	second int64
+	mid    float64
+	tenth  int  // how much of what waits there is for buying: 0 is up to a tenth, 9 is all
+	up     bool // whether the middle price then moved up
 }
 
 type mean struct{ sum, weight float64 }
@@ -118,8 +130,9 @@ func (r *Recorder) observe(events []engine.Event) {
 	}
 }
 
-// Sample takes the once-a-second readings. Call it after every step.
+// Sample takes the readings that do not come from events. Call it after every step.
 func (r *Recorder) Sample() {
+	r.watch()
 	if r.s.Steps()%StepsPerSecond != 0 {
 		return
 	}
@@ -142,6 +155,25 @@ func (r *Recorder) Sample() {
 	}
 	r.spread.add(float64(asks[0].Price-bids[0].Price)/r.s.Mid()*bps, 1)
 	r.touch.add(float64(asks[0].Qty+bids[0].Qty)/2, 1)
+}
+
+// watch looks at the best prices, and keeps one look between every two moves of the
+// middle price.
+func (r *Recorder) watch() {
+	bids, asks := r.s.Venue.Engine.Depth(1)
+	if r.s.auction() || len(bids) == 0 || len(asks) == 0 {
+		r.since = r.since[:0]
+		return
+	}
+	bid, ask := bids[0], asks[0]
+	now := look{second: r.s.Second(), mid: float64(bid.Price+ask.Price) / 2, tenth: int(min(9, 10*bid.Qty/(bid.Qty+ask.Qty)))}
+	if n := len(r.since); n > 0 && r.since[0].mid != now.mid {
+		half := r.since[n/2]
+		half.up = now.mid > half.mid
+		r.looks = append(r.looks, half)
+		r.since = r.since[:0]
+	}
+	r.since = append(r.since, now)
 }
 
 // Metrics summarises a session. Spreads and errors are in basis points.
@@ -172,8 +204,21 @@ type Metrics struct {
 	ReopenError  float64 `json:"reopen_error_bps"`  // how far below the true value halts ended, on average
 	MaxDrawdown  float64 `json:"max_drawdown"`      // fraction
 
+	// Forecasts says what the order book shows about the next move of the middle price.
+	// The first is for looks at which up to a tenth of the shares waiting at the best
+	// prices were for buying, and the last for those at which nearly all were.
+	Forecasts [10]Forecast `json:"forecasts"`
+
 	Kinds       []KindMetrics `json:"kinds"`
 	VenueIncome float64       `json:"venue_income"`
+}
+
+// Forecast sums up some looks at the order book. There is one look between every two
+// moves of the middle price, half way.
+type Forecast struct {
+	Looks int64   `json:"looks"`
+	Up    float64 `json:"up"`        // share of the next moves that were up
+	After float64 `json:"after_bps"` // how much higher the price was ten seconds later, on average
 }
 
 // KindMetrics is one group of traders. Money is in currency units, where one
@@ -226,6 +271,21 @@ func (r *Recorder) Metrics() Metrics {
 	}
 	m.AbsReturnACF = autocorrelation(size, 1, 10)
 	m.SignACF = autocorrelation(r.signs, 1, 10)
+
+	var up, after [10]mean
+	for _, x := range r.looks {
+		if x.up {
+			up[x.tenth].add(1, 1)
+		} else {
+			up[x.tenth].add(0, 1)
+		}
+		if at := x.second + forecastAfter; at < int64(len(r.Mids)) && !r.Halted[at] {
+			after[x.tenth].add((r.Mids[at]/x.mid-1)*bps, 1)
+		}
+	}
+	for i := range m.Forecasts {
+		m.Forecasts[i] = Forecast{int64(up[i].weight), up[i].value(), after[i].value()}
+	}
 
 	var gap mean
 	peak := 0.0

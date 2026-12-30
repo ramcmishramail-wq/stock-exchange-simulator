@@ -100,22 +100,37 @@ far. In real markets it is about three times, so very large orders are too expen
 
 In the live view you can race it. You each buy 20,000 shares in ten minutes of the same day, in separate
 markets, and whoever pays less extra wins. Extra is what you pay above the price without you, with fees, so
-luck with the price does not count.
+luck with the price does not count. The easy computer buys a little every second, the hard one waits until
+someone sells to it, and the expert also [watches the order book](#does-the-order-book-show-where-the-price-goes-next).
 
 ![A race half way: the computer has bought more shares so far, but has paid more extra for them](docs/images/race.png)
 
 These simple ways to play were tried in 120 races each, by a program that presses the same buttons:
 
-| What you do | Paid extra | Beats the easy computer | Beats the hard computer |
-|---|---:|---:|---:|
-| Buy everything at once | 1,087 ± 21 | 4% | 0% |
-| Buy 1,000 every 30 seconds | 659 ± 14 | 53% | 0% |
-| Wait at the best price with 1,000 | 328 ± 14 | 100% | 49% |
-| The same, but only while you are not ahead of time | 291 ± 14 | 99% | 71% |
+| What you do | Paid extra | Beats the easy computer | Beats the hard one | Beats the expert |
+|---|---:|---:|---:|---:|
+| Buy everything at once | 1,087 ± 21 | 4% | 0% | 0% |
+| Buy 1,000 every 30 seconds | 659 ± 14 | 53% | 0% | 0% |
+| Wait at the best price with 1,000 | 328 ± 14 | 100% | 49% | 31% |
+| The same, but only while you are not ahead of time | 291 ± 14 | 99% | 71% | 42% |
 
 The shares are worth about 2 million. Can you find a better way? When you have, send a friend a link to the
 same day with your score to beat. [Here is one to start with](https://ramcmishramail-wq.github.io/stock-exchange-simulator/?race=hard-3&paid=222):
 222 extra, against 344 for the hard computer.
+
+## Does the order book show where the price goes next?
+
+Often, yes. When more than nine tenths of the shares waiting at the best prices were for buying, the next move
+was up in 80% of the cases. Nobody built that in, and none of the traders looks at how many shares are
+waiting. Real order books give the same hint: [a study of ten Nasdaq shares](https://arxiv.org/abs/1512.03492)
+measured it, and the simulated share lies between two of them.
+
+![How often the next move is up, by who is waiting: here, for Microsoft and for Google](docs/images/book.svg)
+
+The hint is too small to live on. Ten seconds later the price was only 0.010% higher, and buying and selling at
+once costs 0.023%. But it helps someone who wants to buy anyway, if they are quick. Stepping back while mostly
+sellers were waiting saved 21% of the cost with ten looks a second. With a look every 20 seconds it made no
+clear difference.
 
 ## Who pays for a very fast trader?
 

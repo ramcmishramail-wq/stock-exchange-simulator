@@ -18,9 +18,12 @@ const (
 	raceSpeed    = 10 // the fastest that a race begins
 )
 
-// levels says for each level whether the computer waits for sellers, or takes
-// their price every second.
-var levels = map[string]bool{"easy": false, "hard": true}
+// levels is how the computer trades at each level.
+var levels = map[string]algo.Order{
+	"easy":   {},
+	"hard":   {Patient: true},
+	"expert": {Patient: true, Watch: 0.1},
+}
 
 // race is a contest with the computer. Both buy the same shares in the same time
 // on the same day, each in a market of their own. Whoever pays less extra wins.
@@ -52,7 +55,7 @@ type part struct {
 
 // Race is a contest with the computer.
 type Race struct {
-	Level   string `json:"level"`   // easy or hard
+	Level   string `json:"level"`   // easy, hard or expert
 	Shares  int64  `json:"shares"`  // to buy
 	Seconds int64  `json:"seconds"` // to buy them in
 	EndsIn  int64  `json:"ends_in"` // seconds left
@@ -71,10 +74,11 @@ type Racer struct {
 }
 
 func (m *Market) startRace(r Request) error {
-	waits, known := levels[r.Level]
+	order, known := levels[r.Level]
 	if !known {
-		return fmt.Errorf("unknown level %q: choose easy or hard", r.Level)
+		return fmt.Errorf("unknown level %q: choose easy, hard or expert", r.Level)
 	}
+	order.Side, order.Shares, order.Seconds = engine.Buy, raceShares, raceSeconds
 	cfg, err := sim.NewConfig(raceScenario, r.Seed)
 	if err != nil {
 		return err
@@ -88,7 +92,7 @@ func (m *Market) startRace(r Request) error {
 	}
 	m.race = &race{
 		level: r.Level, ends: m.sim.Second() + raceSeconds, you: &buyer{sim: m.sim}, rival: &buyer{sim: rival},
-		order: algo.Order{Side: engine.Buy, Shares: raceShares, Seconds: raceSeconds, Patient: waits}.New(rival.You()),
+		order: order.New(rival.You()),
 	}
 	m.race.watch(m.race.you, m.without)
 	m.race.watch(m.race.rival, m.without)

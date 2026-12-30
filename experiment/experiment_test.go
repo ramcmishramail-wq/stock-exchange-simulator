@@ -7,10 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/ramcmishramail-wq/stock-exchange-simulator/chart"
 	"github.com/ramcmishramail-wq/stock-exchange-simulator/sim"
@@ -183,9 +185,44 @@ func TestRacePlayers(t *testing.T) {
 			}
 		}
 		// The game keeps count too.
-		if last := hard[days-1]; last.Played != days || beaten(hard, hard) != float64(last.Won)/days {
-			t.Errorf("%s: beat it in %.2f of the races, but the game says %d of %d", p.name, beaten(hard, hard), last.Won, last.Played)
+		won := beaten(hard, paidExtra, hard)
+		if last := hard[days-1]; last.Played != days || won != float64(last.Won)/days {
+			t.Errorf("%s: beat it in %.2f of the races, but the game says %d of %d", p.name, won, last.Won, last.Played)
 		}
+	}
+}
+
+func TestBookVerdicts(t *testing.T) {
+	for _, c := range []struct{ got, want string }{
+		{bookVerdict(Estimate{81.2, 0.4}), "Yes. When more than nine tenths of the shares waiting at the best prices were for buying, the next move was up in 81% of the cases."},
+		{bookVerdict(Estimate{53, 1.1}), "Not here. Even when more than nine tenths of the shares waiting at the best prices were for buying, the next move was up in only 53% of the cases."},
+		{betweenVerdict(Estimate{81, 0.4}, 0.95), "The simulated share lies between the two real ones."},
+		{betweenVerdict(Estimate{95, 0.4}, 0.95), "The link is even stronger here than for either real share."},
+		{betweenVerdict(Estimate{55, 0.4}, 0.95), "The link is weaker here than for either real share."},
+		{payVerdict(Estimate{1, 0.1}, 1.8, 0.3), "Buying at once and selling at once again costs 2.4 bp, for the spread and two fees. Even in the last row, the price was only 1.0 bp higher after ten seconds. So the hint is real, but too small to pay for a trade of its own."},
+		{payVerdict(Estimate{3, 0.1}, 1.8, 0.3), "Buying at once and selling at once again costs 2.4 bp, for the spread and two fees. In the last row, the price was 3.0 bp higher after ten seconds. So the hint could pay for a trade of its own."},
+	} {
+		if c.got != c.want {
+			t.Errorf("got  %s\nwant %s", c.got, c.want)
+		}
+	}
+	for want, c := range map[string][2]Estimate{
+		"Yes, but only a quick one. Stepping back while mostly sellers were waiting saved 21% of the cost with ten looks a second. With a look every 20 seconds it made no clear difference.":  {{21, 3}, {3, 3}},
+		"Yes, but only a quick one. Stepping back while mostly sellers were waiting saved 21% of the cost with ten looks a second. With a look every 20 seconds, the same rule cost 25% more.": {{21, 3}, {-25, 3}},
+		"Yes. Stepping back while mostly sellers were waiting saved 21% of the cost with ten looks a second. Even with a look every 20 seconds it saved 18%.":                                  {{21, 3}, {18, 3}},
+		"Not clearly. Stepping back while mostly sellers were waiting made no clear difference, even with ten looks a second.":                                                                 {{2, 3}, {-25, 3}},
+		"No. Stepping back while mostly sellers were waiting cost 12% more, even with ten looks a second.":                                                                                     {{-12, 3}, {-25, 3}},
+	} {
+		if got := hintVerdict(c[0], c[1]); got != want {
+			t.Errorf("got  %s\nwant %s", got, want)
+		}
+	}
+	// The study gives a chance of 1 / (1 + e^-2.5) for Microsoft if only buyers wait.
+	if up := microsoft.up(1); math.Abs(up-92.4) > 0.05 {
+		t.Errorf("Microsoft: %.2f%%", up)
+	}
+	if up := google.up(0.5); math.Abs(up-50.7) > 0.05 {
+		t.Errorf("Google: %.2f%%", up)
 	}
 }
 
@@ -202,13 +239,23 @@ func TestReadmeInvitation(t *testing.T) {
 }
 
 func TestRaceVerdict(t *testing.T) {
-	for want, c := range map[string][2]float64{
-		"Yes: the best of these ways to play beat the hard computer in 71% of the races. Without waiting, nobody ever beat it.":                 {0.71, 0},
-		"Yes: the best of these ways to play beat the hard computer in 50% of the races. Without waiting, it was beaten in at most 20%.":        {0.5, 0.2},
-		"Not often: even the best of these ways to play beat the hard computer in only 30% of the races. Without waiting, nobody ever beat it.": {0.3, 0},
+	for want, c := range map[string][3]float64{
+		"Yes: the best of these ways to play beat the hard computer in 71% of the races, and the expert in 42%. Without waiting, nobody ever beat either of them.":            {0.71, 0.42, 0},
+		"Yes: the best of these ways to play beat the hard computer in 50% of the races, and the expert in 30%. Without waiting, they were beaten in at most 20%.":            {0.5, 0.3, 0.2},
+		"Not often: even the best of these ways to play beat the hard computer in 30% of the races, and the expert in 10%. Without waiting, nobody ever beat either of them.": {0.3, 0.1, 0},
 	} {
-		if got := raceVerdict(c[0], c[1]); got != want {
+		if got := raceVerdict(c[0], c[1], c[2]); got != want {
 			t.Errorf("got  %s\nwant %s", got, want)
+		}
+	}
+	saved := Estimate{68, 9}
+	for want, more := range map[string]Estimate{
+		" But do not copy it by hand. Someone who looks every 20 seconds stays away too long, still needs many shares when time is up, and paid 93 ± 11 more.": {93, 11},
+		" It works by hand as well: with a look every 20 seconds it saved 40 ± 10.":                                                                            {-40, 10},
+		" By hand, with a look every 20 seconds, it made no clear difference.":                                                                                 {20, 11},
+	} {
+		if got := copyVerdict(saved, more); got != "Stepping back made the expert 68 ± 9 cheaper than the hard computer."+want {
+			t.Error(got)
 		}
 	}
 }
@@ -300,6 +347,17 @@ func TestResultsSupportTheText(t *testing.T) {
 			clearly(learning["4 times as strong"][kurt], learning["2 times as strong"][kurt]) &&
 			clearly(learning["8 times as strong"][kurt], learning["4 times as strong"][kurt]))
 
+	// The page of the live view repeats the first claim, and the expert computer relies
+	// on the second.
+	waiting := published(t, "### Does the order book show where the price goes next?")
+	before := 0.0
+	for tenth := range 10 {
+		up := waiting[fmt.Sprintf("%d%% to %d%%", 10*tenth, 10*tenth+10)][1].Mean
+		support("the more buyers are waiting, the more often the price goes up next", up > before)
+		support("the price is likely to fall if fewer than 30% of the waiting shares are for buying", tenth >= 3 || up < 40)
+		before = up
+	}
+
 	habits := published(t, "## Does it look like a real market?")
 	if len(habits) != len(calm)+2 { // with the two lines above them
 		t.Fatalf("read %d rows", len(habits))
@@ -366,6 +424,11 @@ func TestReadmeRepeatsTheResults(t *testing.T) {
 		{"about 1.2% of a day's trading", "about 1% of a day's trading"},
 		{"ways to play were tried in 120 races each", "ways to play were tried in 120 races each"},
 		{"You both buy 20,000 shares in 10 minutes", "You each buy 20,000 shares in ten minutes"},
+		{"were for buying, the next move was up in 80% of the cases", "were for buying, the next move was up in 80% of the cases"},
+		{"The simulated share lies between the two real ones", "the simulated share lies between two of them"},
+		{"the price was only 1.0 bp higher after ten seconds", "Ten seconds later the price was only 0.010% higher"},
+		{"Buying at once and selling at once again costs 2.3 bp", "buying and selling at once costs 0.023%"},
+		{"Stepping back while mostly sellers were waiting saved 21% of the cost with ten looks a second. With a look every 20 seconds it made no clear difference.", "Stepping back while mostly sellers were waiting saved 21% of the cost with ten looks a second. With a look every 20 seconds it made no clear difference."},
 		{"for shares worth about 2 million", "The shares are worth about 2 million"},
 		{"win back 59% of what they had lost", "won back at most 59% of it"},
 		{"the quoted spread rose from 1.79 to 4.66 bp", "2.6 times as wide"},
@@ -438,9 +501,15 @@ func TestReport(t *testing.T) {
 			t.Errorf("the report contains %s", bad)
 		}
 	}
-	for _, name := range []string{"crash.svg", "day.svg", "large.svg", "learning.svg", "profit.svg", "speed.svg"} {
-		if info, err := os.Stat(filepath.Join(dir, "images", name)); err != nil || info.Size() == 0 {
+	for _, name := range []string{"book.svg", "crash.svg", "day.svg", "hint.svg", "large.svg", "learning.svg", "profit.svg", "speed.svg"} {
+		svg, err := os.ReadFile(filepath.Join(dir, "images", name))
+		if err != nil || len(svg) == 0 {
 			t.Errorf("%s is missing or empty", name)
+		}
+		for _, text := range regexp.MustCompile(`<text[^>]*>([^<]*)`).FindAllSubmatch(svg, -1) {
+			if n := utf8.RuneCount(text[1]); n > 120 {
+				t.Errorf("%s: with %d characters, this runs out of the picture: %s", name, n, text[1])
+			}
 		}
 	}
 }

@@ -34,6 +34,7 @@ number of candles (at most 500; without it, 90).
 | `indicative`, `blind` | The `price` and `qty` that the running auction would trade now, with the `imbalance` (shares wanted minus shares offered), and whether they are kept secret |
 | `band_low`, `band_high`, `halts` | The prices beyond which trading halts, or 0 if it never does, and the number of halts so far |
 | `bids`, `asks` | The 12 best prices on each side, best first: `price`, `qty`, the number of `orders`, and how many shares are `yours` |
+| `buyers` | The part of the shares at the two best prices that is for buying, from 0 to 1, not counting yours |
 | `bars` | Candles, oldest first: `t` time, `o` `h` `l` `c` prices, `v` volume, `x` true value (0 during a race), and once you have placed an order `w`, the price without you |
 | `heat` | How many shares were waiting at each price at the end of each candle: `low`, `step`, `rows`, `most` and `cells`. [`live.Heat`](../live/live.go) explains the format |
 | `tape` | The latest trades, newest first: `id`, `t` time, `p` price, `q` shares, `s` who traded at once (`buy` or `sell`, or `none` in an auction), and `y` if you took part |
@@ -67,7 +68,7 @@ refused and 400 if the request could not be read. How an order went is in `notes
 | `news` | `bps` | Moves the true value by some basis points |
 | `dump` | | Makes a distressed seller sell 200,000 shares |
 | `reset` | `scenario`, `seed` | Starts a new market |
-| `race` | `level`: `easy`, `hard`<br>`seed` | Starts a new market with a race in it. The clock stands still until you send `pause` with `"paused": false` |
+| `race` | `level`: `easy`, `hard`, `expert`<br>`seed` | Starts a new market with a race in it. The clock stands still until you send `pause` with `"paused": false` |
 | `leave-race` | | Ends the race. The market goes on |
 
 ```sh

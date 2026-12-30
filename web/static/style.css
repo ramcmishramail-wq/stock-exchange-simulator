@@ -43,7 +43,7 @@ header {
 .race h2 { font-size: 18px; }
 .race h2:focus { outline: none; }
 .rules { display: grid; gap: 10px; justify-items: start; }
-.rules ul { display: grid; gap: 6px; max-width: 84ch; list-style: disc; padding-left: 18px; text-wrap: pretty; }
+.rules ul { display: grid; gap: 6px; max-width: 780px; list-style: disc; padding-left: 18px; text-wrap: pretty; }
 .over { display: grid; gap: 4px; }
 .choices { display: flex; flex-wrap: wrap; gap: 8px; }
 .main { background: var(--action); border-color: var(--action); font-weight: 600; }
@@ -138,13 +138,18 @@ th:first-child, td:first-child { text-align: left; }
 .book tbody tr { height: 25px; }
 .book td { padding-inline: 6px; }
 .book th { padding-inline: 6px; }
+.book .hint { margin-top: 8px; }
 #asks tr, #bids tr { cursor: pointer; background: linear-gradient(to left, var(--shade) var(--size, 0%), transparent var(--size, 0%)); }
 #asks tr { --shade: color-mix(in srgb, var(--sell) 34%, transparent); }
 #bids tr { --shade: color-mix(in srgb, var(--buy) 34%, transparent); }
 #asks tr:hover, #bids tr:hover { background-color: var(--panel); }
 #asks tr:empty, #bids tr:empty { cursor: default; }
 .mine td:first-child { color: var(--you); font-weight: 600; }
-#gap td { text-align: center; color: var(--soft); font-size: 13px; border-block: 1px solid var(--line); }
+#gap td { color: var(--soft); font-size: 13px; border-block: 1px solid var(--line); }
+#gap div { display: flex; justify-content: center; }
+#gap:not(.lean) span:not(#spread) { display: none; }
+#gap.lean td { background: linear-gradient(to right, var(--buy) var(--buyers), var(--sell) var(--buyers)) left bottom / 100% 4px no-repeat; padding-bottom: 6px; }
+#gap.lean div { justify-content: space-between; }
 .tape tr.sell td:nth-child(2)::before { content: "▼ "; color: var(--sell); font-size: 11px; }
 .tape tr.buy td:nth-child(2)::before { content: "▲ "; color: var(--buy); font-size: 11px; }
 .tape tr.none td:nth-child(2)::before { content: "● "; color: var(--soft); font-size: 11px; }

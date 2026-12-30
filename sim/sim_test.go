@@ -178,6 +178,40 @@ func TestJournalOfAWholeSession(t *testing.T) {
 	}
 }
 
+func TestBuyers(t *testing.T) {
+	s := New(config(t, "normal", 1, hour), nil)
+	you, other := s.You(), s.traders[You+1] // a market maker
+	if part := you.Buyers(); part != 0.5 {
+		t.Errorf("%v before anyone has placed an order", part)
+	}
+	for s.Second() < 600 {
+		s.Step()
+	}
+	bids, asks := you.Depth(1)
+	here, there := float64(bids[0].Qty), float64(asks[0].Qty)
+	if got, want := you.Buyers(), here/(here+there); got != want {
+		t.Errorf("%v of the waiting shares are for buying, want %v", got, want)
+	}
+	// Your own shares count for everyone but you, and hidden ones for nobody.
+	you.Send(engine.Command{Side: engine.Buy, Price: bids[0].Price, Qty: 5_000, Display: 700})
+	if got, want := you.Buyers(), here/(here+there); got != want {
+		t.Errorf("with an order of your own it is %v, want %v", got, want)
+	}
+	shown := 0.0
+	for _, o := range other.Orders() {
+		if o.Side == engine.Buy && o.Price == bids[0].Price {
+			here -= float64(o.Shown)
+		}
+		if o.Side == engine.Sell && o.Price == asks[0].Price {
+			there -= float64(o.Shown)
+		}
+		shown += float64(o.Shown)
+	}
+	if got, want := other.Buyers(), (here+700)/(here+700+there); got != want || shown == 0 {
+		t.Errorf("a market maker, with %v shares in the book, sees %v, want %v", shown, got, want)
+	}
+}
+
 func TestNewsReachesThePrice(t *testing.T) {
 	run := func(bps float64) float64 {
 		s := New(config(t, "normal", 4, 0), nil)

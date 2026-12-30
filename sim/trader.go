@@ -70,6 +70,17 @@ func (t *Trader) Best() (bid, ask int64) { return t.sim.Venue.Engine.Best() }
 // Depth returns up to n price levels on each side, best first.
 func (t *Trader) Depth(n int) (bids, asks []engine.Level) { return t.sim.Venue.Engine.Depth(n) }
 
+// Buyers is the part of the shares waiting at the two best prices that is for buying,
+// from 0 to 1. Your own do not count, and if nobody else waits there it is 0.5. The
+// larger it is, the more often the price goes up next.
+func (t *Trader) Buyers() float64 {
+	bids, asks := t.sim.Venue.Engine.Waiting(t.id)
+	if bids+asks == 0 {
+		return 0.5
+	}
+	return float64(bids) / float64(bids+asks)
+}
+
 // Mid is the last known middle between the best prices. During an auction it is
 // the price the auction is heading for, if the venue publishes that.
 func (t *Trader) Mid() float64 { return t.sim.market.mid }

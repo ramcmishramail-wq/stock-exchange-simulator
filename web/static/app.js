@@ -84,13 +84,19 @@ function renderBook() {
   }
   const { bids, asks, indicative } = state;
   let text = "No spread: one side is empty";
+  let buyers = null;
   if (state.auction) {
     text = indicative.qty ? `Auction would trade ${whole(indicative.qty)} at ${price(indicative.price)}` : "No auction price yet";
     if (state.blind) text = "The auction price is hidden";
   } else if (bids.length && asks.length) {
     text = `Spread ${price(asks[0].price - bids[0].price)}`;
+    buyers = Math.round(100 * state.buyers);
   }
-  set($("gap").cells[0], text);
+  set($("spread"), text);
+  const gap = $("gap");
+  gap.classList.toggle("lean", buyers !== null);
+  gap.style.setProperty("--buyers", `${buyers}%`);
+  gap.title = buyers === null ? "" : `${buyers}% of the shares that others have waiting at the best prices are for buying`;
 }
 
 function renderTape() {
@@ -139,7 +145,7 @@ function renderAccount() {
   set($("fees"), money(you.fees));
 
   $("effect").hidden = $("ghost").hidden = !you.without;
-  if (you.without) set($("effect"), `Without your orders the price would now be ${price(you.without)} instead of ${price(state.last)}.`);
+  if (you.without) set($("effect"), `Without your orders the price would now be ${you.without === state.last ? "the same" : `${price(you.without)} instead of ${price(state.last)}`}.`);
 
   const { large } = you;
   $("large").hidden = !large;
@@ -184,10 +190,20 @@ function outcome({ result, you, rival }) {
   return `${winner}: you paid ${whole(you.extra)} extra, and the computer ${whole(rival.extra)}.`;
 }
 
+// What the computer does at each level, from the easiest up.
+const rivals = {
+  easy: "It buys a little every second, at the price that sellers ask.",
+  hard: "It waits until someone sells to it.",
+  expert: "It waits until someone sells to it, but steps back while mostly sellers are waiting. It checks that ten times a second.",
+};
+const names = Object.keys(rivals);
+// another is a harder computer if you won, and an easier one if not.
+const another = ({ level, result }) => names[names.indexOf(level) + (result === "won" ? 1 : -1)];
+
 // A link from a friend asks for a race on the day that the friend played, such as
 // ?race=hard-4711&paid=222. They paid so much extra.
 const link = new URLSearchParams(location.search);
-const [, level, day] = /^(easy|hard)-(\d{1,15})$/.exec(link.get("race")) ?? [];
+const [, level, day] = new RegExp(`^(${names.join("|")})-(\\d{1,15})$`).exec(link.get("race")) ?? [];
 const friend = level && { level, seed: Number(day), paid: /^-?\d{1,7}$/.test(link.get("paid")) ? Number(link.get("paid")) : null };
 const dared = () => friend?.paid != null && friend.level === state.race.level && friend.seed === state.seed;
 
@@ -228,12 +244,14 @@ function renderRace() {
   const seconds = race.seconds / state.speed;
   set($("race-shares"), whole(race.shares));
   set($("race-time"), `You have ${plural(race.seconds / 60, "minute")} in the market. At ${state.speed}× speed that takes ${seconds < 60 ? plural(Math.round(seconds), "second") : plural(Math.round(seconds / 60), "minute")}.`);
-  set($("race-rival"), `The computer does the same on the same day, in a market of its own. ${race.level === "hard" ? "It waits until someone sells to it." : "It buys a little every second, at the price that sellers ask."}`);
+  set($("race-rival"), `The computer does the same on the same day, in a market of its own. ${rivals[race.level]}`);
   $("race-dare").hidden = !dared();
   if (dared()) set($("race-dare"), `The friend who sent you this day paid ${whole(friend.paid)} extra. Can you do better?`);
   set($("race-left"), phase === "over" ? "" : `${minutes(race.ends_in)} left`);
   set($("race-record"), `You have won ${race.won} of ${plural(race.played, "race")} against the ${race.level} computer.`);
-  set($("race-other"), race.level === "hard" ? "Easy computer" : "Hard computer");
+  const rival = another(race);
+  $("race-other").hidden = !rival;
+  if (rival) set($("race-other"), `${rival[0].toUpperCase()}${rival.slice(1)} computer`);
 
   const passed = 100 * (1 - race.ends_in / race.seconds);
   [race.you, race.rival].forEach(({ shares, extra }, i) => {
@@ -268,7 +286,7 @@ for (const button of document.querySelectorAll("[data-race]")) {
 }
 $("race-new").addEventListener("click", () => race(state.race.level)());
 $("race-again").addEventListener("click", () => race(state.race.level, state.seed)());
-$("race-other").addEventListener("click", () => race(state.race.level === "hard" ? "easy" : "hard")());
+$("race-other").addEventListener("click", () => race(another(state.race))());
 $("race-share").addEventListener("click", async () => {
   const { race: { level, shares, you, rival }, seed } = state;
   const url = `${document.querySelector("link[rel=canonical]").href}?race=${level}-${seed}&paid=${Math.round(you.extra)}`;

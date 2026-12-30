@@ -11,6 +11,9 @@ const (
 	lot = 100
 	// slack is how far a patient order may run ahead of or behind its schedule.
 	slack = 60 // seconds
+	// few is the part of the waiting shares below which an order that watches them
+	// steps back.
+	few = 0.3
 )
 
 // Order is a large order.
@@ -26,6 +29,11 @@ type Order struct {
 	// takes the other side's price only when it is late. The others always take
 	// the other side's price.
 	Patient bool
+	// A patient order can also watch who else is waiting at the two best prices, once in
+	// so many seconds. 0 never looks. If few of those shares are on its own side, it steps
+	// back until the next look: that side may soon run out, and then the price moves in
+	// its favour.
+	Watch float64
 }
 
 // Work is a large order in progress. It is a strategy: call Act ten times per
@@ -42,6 +50,7 @@ type Work struct {
 	waiting uint64
 	sending bool
 	early   []sim.Fill // trades of an order whose number is not known yet
+	away    bool       // it has stepped back
 	stopped bool
 }
 
@@ -79,10 +88,18 @@ func (w *Work) Stop() {
 	w.trader.Cancel(w.waiting)
 }
 
-// Act trades what is due. It looks once a second, and waits out auctions.
+// Act trades what is due. It acts once a second, or more often if it watches who is
+// waiting, and waits out auctions.
 func (w *Work) Act() {
 	now := w.trader.Now()
-	if w.Finished() || now < w.Start || !w.trader.Every(1) || w.trader.InAuction() {
+	if w.Finished() || now < w.Start || w.trader.InAuction() {
+		return
+	}
+	look := w.Watch > 0 && w.trader.Every(w.Watch)
+	if look {
+		w.away = w.company() < few
+	}
+	if !look && !w.trader.Every(1) {
 		return
 	}
 	if w.Arrival == 0 {
@@ -123,13 +140,22 @@ func (w *Work) wait(shares int64) {
 		price = ask
 	}
 	o, working := w.trader.Order(w.waiting)
-	if working && o.Price == price && 2*o.Qty >= shares {
+	if working && o.Price == price && 2*o.Qty >= shares && !w.away {
 		return
 	}
 	w.trader.Cancel(w.waiting)
-	if shares > 0 && price > 0 {
+	if shares > 0 && price > 0 && !w.away {
 		w.waiting = w.send(engine.Command{Side: w.Side, Price: price, Qty: shares})
 	}
+}
+
+// company is the part of the others' shares at the two best prices that waits on the
+// same side.
+func (w *Work) company() float64 {
+	if w.Side == engine.Sell {
+		return 1 - w.trader.Buyers()
+	}
+	return w.trader.Buyers()
 }
 
 // send places an order and counts what it trades at once. The number of a new

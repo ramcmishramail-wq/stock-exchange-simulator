@@ -288,6 +288,7 @@ type Snapshot struct {
 	Indicative engine.AuctionResult `json:"indicative"`
 	Bids       []BookLevel          `json:"bids"`
 	Asks       []BookLevel          `json:"asks"`
+	Buyers     float64              `json:"buyers"` // see sim.Trader
 	Bars       []Bar                `json:"bars"`
 	Heat       Heat                 `json:"heat"`
 	Tape       []Print              `json:"tape"` // newest first
@@ -375,8 +376,7 @@ func (m *Market) Snapshot(barLength int64, count int) Snapshot {
 	}
 	out.Volume /= 2 // each trade has two sides
 
-	mine := map[int64]int64{}
-	acc := v.Ledger.Account(sim.You)
+	acc, orders := v.Ledger.Account(sim.You), s.You().Orders()
 	out.You = You{
 		Position: acc.Position, Entry: acc.AverageEntry(), Fees: acc.FeesPaid.Ticks() / 100,
 		Profit: acc.Equity(s.Mark()).Ticks() / 100, Limit: v.Limit(sim.You), Orders: []Order{}, Large: m.large.snapshot(),
@@ -384,24 +384,32 @@ func (m *Market) Snapshot(barLength int64, count int) Snapshot {
 	if m.active {
 		out.You.Without = m.without.Mark()
 	}
-	out.You.Bid, out.You.Ask = m.others()
-	for _, o := range v.Engine.OrdersOf(sim.You) {
+	out.You.Bid, out.You.Ask = m.others(orders)
+	for _, o := range orders {
 		if !m.large.owns(o.ID) {
 			out.You.Orders = append(out.You.Orders, Order{o.ID, o.Side.String(), o.Type.String(), o.Price, o.Stop, o.Qty})
 		}
-		if o.Type == engine.Limit {
-			mine[o.Price] += o.Qty
-		}
 	}
 	bids, asks := v.Engine.Depth(bookDepth)
-	out.Bids, out.Asks = book(bids, mine), book(asks, mine)
+	out.Bids, out.Asks, out.Buyers = book(bids, shown(orders, engine.Buy)), book(asks, shown(orders, engine.Sell)), s.You().Buyers()
 	return out
 }
 
-func book(levels []engine.Level, mine map[int64]int64) []BookLevel {
+// shown returns how many shares of these orders can be seen at each price on one side.
+func shown(orders []engine.OpenOrder, side engine.Side) map[int64]int64 {
+	out := map[int64]int64{}
+	for _, o := range orders {
+		if o.Side == side {
+			out[o.Price] += o.Shown
+		}
+	}
+	return out
+}
+
+func book(levels []engine.Level, yours map[int64]int64) []BookLevel {
 	out := make([]BookLevel, len(levels))
 	for i, l := range levels {
-		out[i] = BookLevel{l, min(mine[l.Price], l.Qty)}
+		out[i] = BookLevel{l, yours[l.Price]}
 	}
 	return out
 }
@@ -499,7 +507,7 @@ type Request struct {
 	Bps      float64 `json:"bps"`
 	Scenario string  `json:"scenario"`
 	Seed     uint64  `json:"seed"`
-	Level    string  `json:"level"` // of a race: easy or hard
+	Level    string  `json:"level"` // of a race: easy, hard or expert
 }
 
 var reasons = map[engine.Reason]string{
@@ -605,23 +613,17 @@ func (m *Market) order(r Request) error {
 }
 
 // others returns the best prices at which anyone but you waits, or 0.
-func (m *Market) others() (bid, ask int64) {
-	orders, yours := m.sim.You().Orders(), map[int64]int{}
-	for _, o := range orders {
-		if o.Type == engine.Limit {
-			yours[o.Price]++
-		}
-	}
-	best := func(levels []engine.Level) int64 {
+func (m *Market) others(yours []engine.OpenOrder) (bid, ask int64) {
+	best := func(levels []engine.Level, yours map[int64]int64) int64 {
 		for _, l := range levels {
-			if l.Orders > yours[l.Price] {
+			if l.Qty > yours[l.Price] {
 				return l.Price
 			}
 		}
 		return 0
 	}
-	bids, asks := m.sim.Venue.Engine.Depth(len(orders) + 1)
-	return best(bids), best(asks)
+	bids, asks := m.sim.Venue.Engine.Depth(len(yours) + 1)
+	return best(bids, shown(yours, engine.Buy)), best(asks, shown(yours, engine.Sell))
 }
 
 // wait makes your orders on one side add up to a number of shares that wait at the
@@ -632,7 +634,7 @@ func (m *Market) wait(r Request) error {
 	if err != nil {
 		return err
 	}
-	best, ask := m.others()
+	best, ask := m.others(m.sim.You().Orders())
 	if side == engine.Sell {
 		best = ask
 	}

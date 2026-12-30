@@ -24,8 +24,9 @@ const (
 // plan is a way to buy.
 type plan struct {
 	shares  int64
-	minutes int  // 0 for as fast as possible
-	patient bool // see algo.Order
+	minutes int     // 0 for as fast as possible
+	patient bool    // see algo.Order
+	watch   float64 // see algo.Order
 }
 
 func (p plan) String() string {
@@ -35,6 +36,8 @@ func (p plan) String() string {
 		return "days without a large buyer"
 	case p.minutes == 0:
 		return text + "as fast as possible"
+	case p.watch > 0:
+		return text + fmt.Sprintf("over %d minutes by waiting, with a look at the order book every %g seconds", p.minutes, p.watch)
 	case p.patient:
 		return text + fmt.Sprintf("over %d minutes by waiting", p.minutes)
 	}
@@ -49,14 +52,14 @@ type outcome struct {
 	prices []float64 // at the end of every second
 }
 
-// play plays the first part of a day. With an empty plan the buyer is there but
-// buys nothing. All plans give the same day until the buying begins.
-func (p plan) play(seed int) outcome {
+// play plays the first so many seconds of a day. With an empty plan the buyer is there
+// but buys nothing. All plans give the same day until the buying begins.
+func (p plan) play(seed, seconds int) outcome {
 	cfg, _ := sim.NewConfig("normal", uint64(seed))
 	cfg.Seconds = 0 // the day is not played to its end, so there is no closing auction
-	out := outcome{prices: make([]float64, buyDay)}
+	out := outcome{prices: make([]float64, seconds)}
 	cfg.Extra = []sim.Group{{Kind: kindBuyer, Count: 1, Limit: p.shares, New: func(t *sim.Trader) sim.Strategy {
-		out.Work = algo.Order{Side: engine.Buy, Shares: p.shares, Start: buyFrom, Seconds: float64(p.minutes * 60), Patient: p.patient}.New(t)
+		out.Work = algo.Order{Side: engine.Buy, Shares: p.shares, Start: buyFrom, Seconds: float64(p.minutes * 60), Patient: p.patient, Watch: p.watch}.New(t)
 		return out.Work
 	}}}
 	s := sim.New(cfg, nil)
@@ -92,7 +95,7 @@ func compare(with, without outcome) purchase {
 		drift: (fair/(with.Arrival*float64(with.Done)) - 1) * 1e4,
 		took:  with.Fills[len(with.Fills)-1].Time - buyFrom,
 		halts: float64(with.halts - without.halts),
-		moved: make([]float64, buyDay),
+		moved: make([]float64, len(with.prices)),
 	}
 	for i := range p.moved {
 		p.moved[i] = (with.prices[i]/without.prices[i] - 1) * 1e4
@@ -112,6 +115,39 @@ func moved(minutes int) func(purchase) float64 {
 	}
 }
 
+// plays follows a plan on every day, for the first so many seconds.
+func (r *report) plays(p plan, days, seconds int) ([]outcome, error) {
+	r.progress(p.String())
+	out := make([]outcome, days)
+	return out, each(days, func(i int) error {
+		out[i] = p.play(i+1, seconds)
+		if done := out[i].Done; done < p.shares {
+			return fmt.Errorf("%s: only %d were bought with seed %d", p, done, i+1)
+		}
+		return nil
+	})
+}
+
+// purchases follows some plans on the same days, and compares them with those days
+// without a buyer.
+func (r *report) purchases(plans []plan, days, seconds int) (map[plan][]purchase, error) {
+	without, err := r.plays(plan{}, days, seconds)
+	if err != nil {
+		return nil, err
+	}
+	out := map[plan][]purchase{}
+	for _, p := range plans {
+		with, err := r.plays(p, days, seconds)
+		if err != nil {
+			return nil, err
+		}
+		for i := range with {
+			out[p] = append(out[p], compare(with[i], without[i]))
+		}
+	}
+	return out, nil
+}
+
 func (r *report) large() error {
 	speeds := []int{0, 5, usualMinutes, 60}
 	sizes := []int64{30_000, usualShares, 300_000}
@@ -119,46 +155,29 @@ func (r *report) large() error {
 	for _, patient := range []bool{false, true} {
 		for _, minutes := range speeds {
 			if minutes > 0 || !patient {
-				plans = append(plans, plan{usualShares, minutes, patient})
+				plans = append(plans, plan{shares: usualShares, minutes: minutes, patient: patient})
 			}
 		}
 		for _, shares := range sizes {
 			if shares != usualShares {
-				plans = append(plans, plan{shares, usualMinutes, patient})
+				plans = append(plans, plan{shares: shares, minutes: usualMinutes, patient: patient})
 			}
 		}
 	}
-	play := func(p plan) ([]outcome, error) {
-		r.progress(p.String())
-		out := make([]outcome, r.seeds)
-		return out, each(r.seeds, func(i int) error {
-			out[i] = p.play(i + 1)
-			if done := out[i].Done; done < p.shares {
-				return fmt.Errorf("%s: only %d were bought with seed %d", p, done, i+1)
-			}
-			return nil
-		})
-	}
-	without, err := play(plan{})
+	days, err := r.purchases(plans, r.seeds, buyDay)
 	if err != nil {
 		return err
 	}
-	days := map[plan][]purchase{}
-	for _, p := range plans {
-		with, err := play(p)
-		if err != nil {
-			return err
-		}
-		for i := range with {
-			days[p] = append(days[p], compare(with[i], without[i]))
-		}
+	taking := func(shares int64, minutes int) []purchase { return days[plan{shares: shares, minutes: minutes}] }
+	waiting := func(shares int64, minutes int) []purchase {
+		return days[plan{shares: shares, minutes: minutes, patient: true}]
 	}
 
-	fast, usual, slow := days[plan{usualShares, 0, false}], days[plan{usualShares, usualMinutes, false}], days[plan{usualShares, 60, false}]
+	fast, usual, slow := taking(usualShares, 0), taking(usualShares, usualMinutes), taking(usualShares, 60)
 	// luck is the standard deviation of what the price did by itself, on average
 	// over the time that the shares were bought.
 	luck := func(minutes int) float64 {
-		return Average(days[plan{usualShares, minutes, false}], drift).Err * math.Sqrt(float64(r.seeds))
+		return Average(taking(usualShares, minutes), drift).Err * math.Sqrt(float64(r.seeds))
 	}
 	r.p("## What does it cost to buy a lot of shares?\n")
 	r.p("**%s**\n", hurryVerdict(Average(fast, cost), Average(slow, cost), Difference(slow, fast, cost), luck(60)))
@@ -168,14 +187,14 @@ func (r *report) large() error {
 	r.p("In a real market nobody knows exactly what such an order cost, because nobody can see the same day without it. Here each day is played twice, with the same news and the same other traders. The cost is what the buyer paid, fees included, above the price at the same moments of the day without the buyer.\n")
 	r.p("| Time taken | Cost when taking (bp) | Cost when waiting (bp) | Luck (bp) |\n|---|---:|---:|---:|")
 	for _, minutes := range speeds {
-		label, waiting := "As fast as possible", "–"
+		label, waited := "As fast as possible", "–"
 		if minutes > 0 {
-			label, waiting = fmt.Sprintf("%d minutes", minutes), show("%.1f", Average(days[plan{usualShares, minutes, true}], cost))
+			label, waited = fmt.Sprintf("%d minutes", minutes), show("%.1f", Average(waiting(usualShares, minutes), cost))
 		}
-		r.p("| %s | %s | %s | %.0f |", label, show("%.1f", Average(days[plan{usualShares, minutes, false}], cost)), waiting, luck(minutes))
+		r.p("| %s | %s | %s | %.0f |", label, show("%.1f", Average(taking(usualShares, minutes), cost)), waited, luck(minutes))
 	}
 	r.p("\n*Taking* means paying the lowest price that a seller asks. *Waiting* means placing an order at the best price that buyers offer, and paying the seller's price only when the order falls behind its schedule. Over %d minutes, waiting saved %s bp.\n\n*Luck* is what the price does by itself in the meantime. It is how far its average over that time typically was from the price at the start, up or down, on the same days without the buyer (one standard deviation).\n",
-		usualMinutes, show("%.1f", Difference(usual, days[plan{usualShares, usualMinutes, true}], cost)))
+		usualMinutes, show("%.1f", Difference(usual, waiting(usualShares, usualMinutes), cost)))
 	r.p("Even the fastest order took %.0f seconds on average. It used up so many waiting orders that it set off %.1f trading halts, and had to wait for them to end.\n",
 		Average(fast, func(p purchase) float64 { return p.took }).Mean, Average(fast, func(p purchase) float64 { return p.halts }).Mean)
 	lines := chart.Lines{
@@ -187,7 +206,7 @@ func (r *report) large() error {
 	for _, minutes := range speeds[1:] {
 		line := chart.Series{Name: fmt.Sprintf("Over %d minutes", minutes)}
 		for from := buyFrom + int(lines.X0); from < buyDay; from += int(lines.DX) {
-			y := Average(days[plan{usualShares, minutes, false}], func(p purchase) float64 { return mean(p.moved[from : from+int(lines.DX)]) })
+			y := Average(taking(usualShares, minutes), func(p purchase) float64 { return mean(p.moved[from : from+int(lines.DX)]) })
 			line.Y = append(line.Y, y.Mean)
 		}
 		lines.Series = append(lines.Series, line)
@@ -198,13 +217,13 @@ func (r *report) large() error {
 	r.p("%s\n", fadeVerdict(Average(usual, moved(usualMinutes)), Average(usual, moved(usualMinutes+60))))
 
 	r.p("### How much more does a larger order cost?\n")
-	small, big := days[plan{30_000, usualMinutes, false}], days[plan{300_000, usualMinutes, false}]
+	small, big := taking(30_000, usualMinutes), taking(300_000, usualMinutes)
 	verdict, real := sizeVerdict(ratio(big, small, moved(usualMinutes)))
 	r.p("**%s** %s\n", verdict, real)
 	r.p("| Shares bought in %d minutes | Cost when taking (bp) | Cost when waiting (bp) | Price pushed up by, when taking (bp) |\n|---:|---:|---:|---:|", usualMinutes)
 	for _, shares := range sizes {
-		taking, waiting := days[plan{shares, usualMinutes, false}], days[plan{shares, usualMinutes, true}]
-		r.p("| %s | %s | %s | %s |", format.Thousands(shares), show("%.1f", Average(taking, cost)), show("%.1f", Average(waiting, cost)), show("%.1f", Average(taking, moved(usualMinutes))))
+		took, waited := taking(shares, usualMinutes), waiting(shares, usualMinutes)
+		r.p("| %s | %s | %s | %s |", format.Thousands(shares), show("%.1f", Average(took, cost)), show("%.1f", Average(waited, cost)), show("%.1f", Average(took, moved(usualMinutes))))
 	}
 	r.p("")
 	return nil

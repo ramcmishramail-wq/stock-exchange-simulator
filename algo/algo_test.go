@@ -30,12 +30,14 @@ func run(s *sim.Sim, until float64) {
 	}
 }
 
+var styles = map[string]Order{"impatient": {}, "patient": {Patient: true}, "watchful": {Patient: true, Watch: 0.1}}
+
 func TestLargeOrders(t *testing.T) {
 	for _, side := range []engine.Side{engine.Buy, engine.Sell} {
-		for _, patient := range []bool{false, true} {
+		for style, o := range styles {
 			for _, seconds := range []float64{0, 30, 600} {
-				o := Order{Side: side, Shares: 20_050, Start: 300, Seconds: seconds, Patient: patient}
-				t.Run(fmt.Sprintf("%s, patient %v, %v seconds", side, patient, seconds), func(t *testing.T) {
+				o.Side, o.Shares, o.Start, o.Seconds = side, 20_050, 300, seconds
+				t.Run(fmt.Sprintf("%s, %s, %v seconds", side, style, seconds), func(t *testing.T) {
 					s, w := market(t, o)
 					run(s, 299)
 					if w.Done != 0 || w.Arrival != 0 {
@@ -175,15 +177,70 @@ func TestPatientOrderKeepsItsPlace(t *testing.T) {
 	}
 }
 
+// An order that watches the others waits at the best price, but steps back from a look
+// that finds few of them on its side to the next look.
+func TestWatchfulOrderStepsBack(t *testing.T) {
+	for _, c := range []struct {
+		side  engine.Side
+		watch float64
+	}{{engine.Buy, 0.1}, {engine.Sell, 0.1}, {engine.Buy, 3}} {
+		cfg, err := sim.NewConfig("normal", 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := sim.New(cfg, nil)
+		run(s, 300)
+		you := s.You()
+		w := Order{Side: c.side, Shares: 40_000, Seconds: 1200, Patient: true, Watch: c.watch}.New(you)
+		few, waited, away := false, 0, 0
+		for s.Second() < 1400 {
+			s.Step()
+			looks := s.Steps()%int64(10*c.watch) == 0
+			if looks {
+				part := you.Buyers()
+				if c.side == engine.Sell {
+					part = 1 - part
+				}
+				few = part < 0.3
+			}
+			done := w.Done
+			w.Act()
+			o, working := you.Order(w.waiting)
+			if few && working {
+				t.Fatalf("%+v at %v: it waits although few others are on its side", c, you.Now())
+			}
+			if !looks || w.Done != done || w.due(you.Now()+slack) <= done {
+				continue // nothing new, or it was late and traded at once, or it has enough for now
+			}
+			if few {
+				away++
+				continue
+			}
+			waited++
+			best, ask := you.Best()
+			if c.side == engine.Sell {
+				best = ask
+			}
+			if !working || o.Price != best {
+				t.Fatalf("%+v at %v: it should wait at %d, but its order is %+v", c, you.Now(), best, o)
+			}
+		}
+		if least := int(2_000 / (10 * c.watch)); waited < least || away < least/2 {
+			t.Errorf("%+v: it waited at %d looks and stepped back at %d", c, waited, away)
+		}
+	}
+}
+
 func TestLargeOrderWaitsOutAuctions(t *testing.T) {
-	for _, patient := range []bool{false, true} {
+	for style, o := range styles {
 		cfg, err := sim.NewConfig("flash-crash", 3)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var w *Work
 		cfg.Extra = []sim.Group{{Kind: "Large", Count: 1, Limit: 20_000, New: func(tr *sim.Trader) sim.Strategy {
-			w = Order{Side: engine.Buy, Shares: 20_000, Start: float64(cfg.CrashAt) - 60, Seconds: 600, Patient: patient}.New(tr)
+			o.Side, o.Shares, o.Start, o.Seconds = engine.Buy, 20_000, float64(cfg.CrashAt)-60, 600
+			w = o.New(tr)
 			return w
 		}}}
 		s := sim.New(cfg, nil)
@@ -203,10 +260,10 @@ func TestLargeOrderWaitsOutAuctions(t *testing.T) {
 			t.Fatalf("%d halts and %d orders: this tests nothing", s.Halts(), sent)
 		}
 		if during > 0 {
-			t.Errorf("patient %v: it sent %d orders during auctions", patient, during)
+			t.Errorf("%s: it sent %d orders during auctions", style, during)
 		}
 		if w.Done != 20_000 {
-			t.Errorf("patient %v: it traded %d shares", patient, w.Done)
+			t.Errorf("%s: it traded %d shares", style, w.Done)
 		}
 	}
 }

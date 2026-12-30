@@ -42,7 +42,9 @@ jobs:
       - name: Rebuild the results
         run: go run ./cmd/exchange report
       - name: Check that the published results are these results
-        run: git diff --exit-code docs
+        run: |
+          git add --intent-to-add docs
+          git diff --exit-code docs
   website:
     if: github.event_name == 'push'
     needs: test

@@ -451,6 +451,22 @@ func (e *Engine) Depth(n int) (bids, asks []Level) {
 	return view(&e.bids), view(&e.asks)
 }
 
+// Waiting returns how many shares can be seen at the best price on each side, not
+// counting those of one owner.
+func (e *Engine) Waiting(without int32) (bids, asks int64) {
+	count := func(l *ladder) (shares int64) {
+		if best := l.best(); best != nil {
+			for o := best.head; o != nil; o = o.next {
+				if o.owner != without {
+					shares += o.shown
+				}
+			}
+		}
+		return shares
+	}
+	return count(&e.bids), count(&e.asks)
+}
+
 // Best returns the best bid and ask price. A missing side is 0.
 func (e *Engine) Best() (bid, ask int64) {
 	if l := e.bids.best(); l != nil {
@@ -480,6 +496,7 @@ type OpenOrder struct {
 	Price int64
 	Stop  int64
 	Qty   int64
+	Shown int64 // the part of Qty that can be seen in the book
 }
 
 // Order returns a working order by ID.
@@ -488,7 +505,7 @@ func (e *Engine) Order(id uint64) (OpenOrder, bool) {
 	if o == nil {
 		return OpenOrder{}, false
 	}
-	return OpenOrder{o.id, o.owner, o.side, o.typ, o.price, o.stop, o.qty}, true
+	return OpenOrder{o.id, o.owner, o.side, o.typ, o.price, o.stop, o.qty, o.shown}, true
 }
 
 // OrdersOf returns an owner's working orders, oldest first.

@@ -418,7 +418,10 @@ func (r *report) habits() error {
 	if err != nil {
 		return err
 	}
-	return r.image("day.svg", svg, "Price and true value over one day")
+	if err := r.image("day.svg", svg, "Price and true value over one day"); err != nil {
+		return err
+	}
+	return r.book()
 }
 
 var volatility = column{"Volatility per day (%)", "%.2f", func(m sim.Metrics) float64 { return m.DailyVol * 100 }}

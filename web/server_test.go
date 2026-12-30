@@ -146,7 +146,7 @@ func TestPageAgreesWithTheMarket(t *testing.T) {
 		}
 	}
 	levels := regexp.MustCompile(`data-race="([^"]+)"`).FindAllStringSubmatch(page, -1)
-	if len(levels) != 2 {
+	if len(levels) != 3 {
 		t.Errorf("found %d levels", len(levels))
 	}
 	for _, m := range levels {

@@ -96,10 +96,12 @@ try {
   await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
 
   // A friend's link opens a race on the day that they played.
-  await send("Page.navigate", { url: `http://127.0.0.1:${server.address().port}/?race=easy-2&paid=400` });
+  await send("Page.navigate", { url: `http://127.0.0.1:${server.address().port}/?race=expert-2&paid=400` });
   await until("the race to open", async () => await run("!!document.querySelector('#go')") && press("#go"));
   assert.match(await read("#race-dare"), /paid 400 extra/);
+  assert.match(await read("#race-rival"), /steps back/);
   await until("the race to start", () => press("#wait"));
+  assert.match(await run(`document.querySelector("#gap").title`), /^\d+% of the shares/);
   assert.ok(await press("#speed label:last-child"), "the speed can be changed");
   await until("the end of the race", async () => {
     await press("#wait");
@@ -107,6 +109,8 @@ try {
   });
   assert.match(await read("#race-result"), /^(You win|The computer wins|It is a tie): you paid [\d,]+ extra, and the computer [\d,]+\.$/);
   assert.match(await read("#race-friend"), /paid 400 extra/);
+  const won = (await read("#race-result")).startsWith("You win");
+  assert.equal(await find("#race-other") !== null, !won, "someone who lost is offered an easier computer, and nothing is harder than this one");
   assert.equal(await read(".lanes .me td:nth-child(3)"), "20,000");
 
   // Afterwards the market goes on, with an order from the form.

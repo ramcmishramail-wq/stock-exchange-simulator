@@ -139,6 +139,7 @@ Prices are in ticks of 0.01. [`sim/trader.go`](../sim/trader.go) describes every
 |---|---|
 | `Now`, `Every` | The time, and whether it is time to act again |
 | `Best`, `Depth`, `Mid` | The best prices, the waiting orders behind them, and the middle |
+| `Buyers` | Who waits at the best prices: 0 if there are only sellers, 1 if there are only buyers. It [hints at the next move](results.md#does-the-order-book-show-where-the-price-goes-next) |
 | `InAuction` | Whether orders are only being collected, as in a trading halt |
 | `Volatility`, `Flow` | How far the price moves in a second, and how much more has been bought than sold |
 | `Position`, `Profit` | Shares held and money made |
