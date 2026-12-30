@@ -129,6 +129,25 @@ price in the market without you. In a real market nobody can see that. It can on
 A small gap between the two prices is not always your doing. One order can change who trades first, and
 after that the two days drift a little apart by chance.
 
+### The race
+
+You and the computer each buy 20,000 shares in 10 minutes. It is the same day for both, but each trades in a
+market of their own. So you see the same news, and neither gets in the other's way.
+
+The score is what the shares cost extra. For every trade, that is the difference between its price and the
+middle price in the market without you at that moment, plus the fees. If the price happens to rise while you
+wait, that middle price rises as well, so bad luck with the price does not count.
+
+When time is up, your waiting orders are cancelled. Shares that are still missing are bought at once, and
+shares that you have too many of are sold at once.
+
+The easy computer is an impatient [large order](#large-orders), and the hard one is a patient one. Both keep
+to that plan whatever happens in the market. [The results](results.md#can-you-beat-the-computer) show which
+simple ways to play beat them, and how often.
+
+During a race the true value is hidden, nobody can release news, and you have to spread your order over time
+yourself.
+
 ### Your own traders
 
 You can add traders with [a strategy of your own](your-own-strategy.md). To trade from outside the

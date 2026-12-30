@@ -259,7 +259,7 @@ func (e *Engine) execute(o *order) {
 	}
 	switch {
 	case o.qty == 0:
-	case o.typ == Limit || o.typ == StopLimit:
+	case !o.isMarket():
 		if o.tif == GTC {
 			e.rest(o)
 			return
@@ -281,7 +281,7 @@ func (e *Engine) rest(o *order) {
 	e.orders[o.id] = o
 }
 
-func (o *order) isMarket() bool { return o.typ == Market || o.typ == StopMarket }
+func (o *order) isMarket() bool { return o.typ == Market }
 
 func (e *Engine) inBand(price int64) bool {
 	if e.cfg.BandBps == 0 || e.ref == 0 {
@@ -415,6 +415,12 @@ func (e *Engine) runStops() {
 		e.pending = slices.Delete(e.pending, 0, 1)
 		delete(e.orders, o.id)
 		e.emit(Event{Kind: Triggered, OrderID: o.id, Owner: o.owner, Side: o.side, Price: o.stop, Qty: o.qty})
+		// From here on it is an order like any other.
+		if o.stop = 0; o.typ == StopLimit {
+			o.typ = Limit
+		} else {
+			o.typ = Market
+		}
 		if o.postOnly && e.crosses(o.side, o.price) {
 			e.drop(o, WouldCross)
 			continue

@@ -18,7 +18,7 @@ async function load(onStatus) {
 }
 
 export function connect(view, onSnapshot, onStatus) {
-  let ready;
+  let ready, opening = false;
   const market = new Promise((resolve) => { ready = resolve; });
   const show = () => onSnapshot(JSON.parse(globalThis.exchange.snapshot(view.bar, view.count)));
 
@@ -33,7 +33,7 @@ export function connect(view, onSnapshot, onStatus) {
       const now = performance.now();
       globalThis.exchange.advance((now - last) / 1000);
       last = now;
-      if (!document.hidden) show();
+      if (!document.hidden && !opening) show();
     }, FRAME);
     stopped.then(() => { // it never should
       clearInterval(clock);
@@ -48,7 +48,15 @@ export function connect(view, onSnapshot, onStatus) {
     setView(next) { view = next; },
     async request(body) {
       await market;
+      if (["race", "reset"].includes(body.op)) {
+        // Playing the first minutes keeps the page busy for a second or more, so it
+        // has to say so before that.
+        opening = true;
+        onStatus("Opening…");
+        await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+      }
       const error = globalThis.exchange.request(JSON.stringify(body));
+      opening = false;
       show();
       return error;
     },

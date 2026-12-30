@@ -11,10 +11,11 @@ nothing to install.
 
 [![The live view while a crash has halted trading](docs/images/live.png)](https://ramcmishramail-wq.github.io/stock-exchange-simulator/)
 
-You can place orders, release good or bad news, or press "Dump 200,000 shares" to start a crash and
-watch the exchange halt trading. The blue glow behind the price shows where orders are waiting. Once
-you trade, a dotted line shows what the price would have been without you, which no real market can
-tell you. The simulator plays the same day a second time, without your orders.
+You can race the computer to buy 20,000 shares for less, release good or bad news, or press "Dump
+200,000 shares" to start a crash and watch the exchange halt trading. The blue glow behind the price
+shows where orders are waiting. Once you trade, a dotted line shows what the price would have been
+without you, which no real market can tell you. The simulator plays the same day a second time, without
+your orders.
 
 ## Run it yourself
 
@@ -94,6 +95,25 @@ dotted line is the price without that purchase:
 
 One thing is not like a real market. Here ten times as many shares push the price about nine times as
 far. In real markets it is about three times, so very large orders are too expensive here.
+
+## Can you beat the computer?
+
+In the live view you can race it. You each buy 20,000 shares in ten minutes of the same day, in separate
+markets, and whoever pays less extra wins. Extra is what you pay above the price without you, with fees, so
+luck with the price does not count.
+
+![A race half way: the computer has bought more shares so far, but has paid more extra for them](docs/images/race.png)
+
+These simple ways to play were tried in 120 races each, by a program that presses the same buttons:
+
+| What you do | Paid extra | Beats the easy computer | Beats the hard computer |
+|---|---:|---:|---:|
+| Buy everything at once | 1,087 ± 21 | 4% | 0% |
+| Buy 1,000 every 30 seconds | 659 ± 14 | 53% | 0% |
+| Wait at the best price with 1,000 | 328 ± 14 | 100% | 49% |
+| The same, but only while you are not ahead of time | 291 ± 14 | 99% | 71% |
+
+The shares are worth about 2 million. Can you find a better way?
 
 ## Who pays for a very fast trader?
 
@@ -190,7 +210,7 @@ is a small market maker that does this.
 - Every push rebuilds the [results page](docs/results.md) from nothing, and fails if one character
   differs from the published one. It also runs every command in the
   [strategy guide](docs/your-own-strategy.md) again and compares the output.
-- The version that runs in the browser is built and traded in.
+- The version that runs in the browser is built, and then used to trade and to play a race.
 
 ```sh
 go test ./...

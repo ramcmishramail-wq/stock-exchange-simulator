@@ -142,9 +142,15 @@ func TestStopLimitRestsAfterTrigger(t *testing.T) {
 	b := open(t, Config{})
 	b.do(lim(1, Sell, 1, 105))
 	b.do(Command{Owner: 2, Side: Buy, Type: StopLimit, Stop: 105, Price: 103, Qty: 5})
+	if o, _ := b.Order(2); o.Type != StopLimit || o.Stop != 105 {
+		t.Errorf("before it goes off: %+v", o)
+	}
 	b.want(b.do(lim(3, Buy, 1, 105)), "accepted, 1@105 with 1, triggered")
 	if bid, _ := b.Best(); bid != 103 {
 		t.Fatalf("best bid %d, want 103", bid)
+	}
+	if o, _ := b.Order(2); o.Type != Limit || o.Stop != 0 || o.Price != 103 {
+		t.Errorf("once it waits in the book: %+v", o)
 	}
 }
 

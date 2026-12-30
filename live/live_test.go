@@ -288,7 +288,9 @@ func TestAPIPageIsComplete(t *testing.T) {
 	m.must(t, order("buy", "limit", 100, m.Snapshot(30, 1).Bids[0].Price))
 	m.must(t, pieces("sell", 5_000, 60, true))
 	m.play(t, 10)
-	text, err := json.Marshal(m.Snapshot(30, 90))
+	racing := open(t, "normal")
+	racing.must(t, Request{Op: "race", Level: "easy", Seed: 1})
+	text, err := json.Marshal([]Snapshot{m.Snapshot(30, 90), racing.Snapshot(30, 90)})
 	if err != nil {
 		t.Fatal(err)
 	}

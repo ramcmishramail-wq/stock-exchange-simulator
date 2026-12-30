@@ -8,6 +8,7 @@
   --buy: #2fb0b5;
   --sell: #f2603f;
   --you: #f7e463;
+  --rival: #8a9bff;
   --action: #3b4fd8;
 }
 * { box-sizing: border-box; min-width: 0; }
@@ -20,6 +21,7 @@ h1 { font-size: 17px; font-weight: 600; }
 h2 { font-size: 16px; font-weight: 600; }
 h3 { font-size: 14px; font-weight: 600; color: var(--soft); margin-top: 14px; }
 ul, ol { list-style: none; }
+[hidden] { display: none !important; }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .hint { color: var(--soft); font-size: 13px; }
 
@@ -34,6 +36,31 @@ header {
 #state.stopped { background: var(--you); color: #191919; font-weight: 600; }
 #clock { color: var(--soft); font-variant-numeric: tabular-nums; }
 .controls { display: flex; gap: 10px; margin-left: auto; }
+
+.race { display: grid; gap: 10px 32px; border-bottom: 1px solid var(--line); }
+.race .bar h2 { margin-right: 0; }
+.race .bar p { flex: 1; color: var(--soft); }
+.race h2 { font-size: 18px; }
+.race h2:focus { outline: none; }
+.rules { display: grid; gap: 10px; justify-items: start; }
+.rules ul { display: grid; gap: 6px; max-width: 72ch; list-style: disc; padding-left: 18px; }
+.over { display: grid; gap: 4px; }
+.choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.main { background: var(--action); border-color: var(--action); font-weight: 600; }
+button.buy { background: var(--buy); border-color: var(--buy); color: #06102b; font-weight: 600; }
+button:disabled { opacity: 0.45; cursor: default; }
+#go { min-width: 120px; }
+.lanes { margin: 0; font-size: 15px; }
+.lanes th, .lanes td { padding: 3px 0 3px 14px; }
+.lanes th:first-child { padding-left: 0; width: 84px; font-size: 15px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.lanes td:nth-child(3), .lanes td:nth-child(4) { width: 78px; }
+.lane { position: relative; height: 14px; border-radius: 7px; background: linear-gradient(to right, var(--rival) var(--done, 0%), var(--panel) 0); }
+.me .lane { --rival: var(--you); }
+.racing .lane i { position: absolute; left: var(--due, 0%); top: -3px; bottom: -3px; width: 2px; background: var(--ink); }
+.act { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: center; }
+.act fieldset, .act p { grid-column: 1 / -1; }
+.act p { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--soft); font-variant-numeric: tabular-nums; }
+.act button { font-variant-numeric: tabular-nums; }
 
 main {
   display: grid; gap: 1px; background: var(--line);
@@ -55,7 +82,7 @@ section { background: var(--ground); padding: 14px clamp(14px, 1.4vw, 20px); }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
 .bar h2 { margin-right: auto; }
 .bar label { color: var(--soft); font-size: 14px; }
-.shake span { color: var(--soft); font-size: 14px; }
+#shake span { color: var(--soft); font-size: 14px; }
 .key { display: inline-block; width: 18px; border-top: 2px solid var(--ink); vertical-align: 4px; margin-left: 2px; }
 .key.dots { border-top-style: dotted; }
 .plot { position: relative; flex: 1; min-height: 380px; }
@@ -75,14 +102,14 @@ button:hover, select:hover { border-color: var(--soft); }
 :focus-visible, input:focus-visible + span { outline: 2px solid var(--you); outline-offset: 2px; }
 input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--action); vertical-align: -4px; margin: 0 4px 0 0; }
 
-#speed, .sides { display: flex; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); }
-#speed label, .sides label { flex: 1 0 auto; position: relative; }
-#speed input, .sides input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
-#speed span, .sides span { display: block; min-height: 36px; padding: 7px 12px; text-align: center; background: var(--panel); }
-#speed input:checked + span { background: var(--action); }
+.chips { display: flex; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); }
+.chips label { flex: 1 0 auto; position: relative; }
+.chips input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.chips span { display: block; min-height: 36px; padding: 7px 12px; text-align: center; background: var(--panel); }
+.chips input:checked + span { background: var(--action); }
 .sides .buy input:checked + span { background: var(--buy); color: #06102b; font-weight: 600; }
 .sides .sell input:checked + span { background: var(--sell); color: #06102b; font-weight: 600; }
-#speed input:focus-visible + span, .sides input:focus-visible + span { outline-offset: -3px; }
+.chips input:focus-visible + span { outline-offset: -3px; }
 
 form { display: grid; gap: 10px; margin-top: 10px; }
 #reset { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; align-items: end; }
@@ -97,7 +124,6 @@ details { display: grid; gap: 10px; }
 details[open] { padding-bottom: 4px; }
 details > label { margin-top: 10px; }
 summary { cursor: pointer; color: var(--soft); font-size: 14px; padding: 4px 0; }
-[data-for][hidden] { display: none; }
 #send { font-weight: 600; color: #06102b; min-height: 44px; border: 0; }
 #send.buy { background: var(--buy); }
 #send.sell { background: var(--sell); }
@@ -127,7 +153,7 @@ dl { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; margin-top: 1
 dt { color: var(--soft); font-size: 13px; }
 dd { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
 #effect { margin-top: 10px; }
-#large:not([hidden]), #orders li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; font-size: 14px; }
+#large, #orders li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; font-size: 14px; }
 #large { background: linear-gradient(var(--action), var(--action)) left bottom / var(--done, 0%) 3px no-repeat; font-variant-numeric: tabular-nums; }
 #large button, #orders button { flex: none; min-height: 32px; padding: 2px 10px; font-size: 13px; }
 #orders li.empty, #notes li.empty { color: var(--soft); }
@@ -141,6 +167,10 @@ dd { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .pl::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--soft); }
 .pl b { position: absolute; font-weight: 400; line-height: 22px; }
 
+@media (min-width: 900px) {
+  .race { grid-template-columns: minmax(0, 1fr) minmax(330px, 420px); align-items: center; }
+  .race > :is(.bar, .rules, .error) { grid-column: 1 / -1; }
+}
 @media (max-width: 1100px) {
   main {
     grid-template-columns: minmax(0, 1fr) 290px;
@@ -155,6 +185,14 @@ dd { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .controls { margin-left: 0; width: 100%; }
   #speed { flex: 1; }
   button, select, input:not([type=radio], [type=checkbox]) { min-height: 44px; }
-  #speed span, .sides span { min-height: 42px; padding-block: 10px; }
+  .chips span { min-height: 42px; padding-block: 10px; }
   .deep { display: none; }
+  .race .bar h2 { margin-right: auto; }
+  .race .bar p { order: 1; flex-basis: 100%; }
+  /* During a race the buttons stay within reach of a thumb. */
+  .racing :is(h1, #clock, .price .bar) { display: none; }
+  .racing .act { position: fixed; inset: auto 0 0; z-index: 1; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line); }
+  .racing .act .chips span { background: var(--ground); }
+  .racing .act .chips input:checked + span { background: var(--action); }
+  .racing main { padding-bottom: 180px; }
 }

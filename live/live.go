@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/ramcmishramail-wq/stock-exchange-simulator/engine"
 	"github.com/ramcmishramail-wq/stock-exchange-simulator/internal/format"
@@ -38,7 +39,10 @@ type Market struct {
 	paused  bool
 	carry   float64 // steps owed
 	active  bool    // whether you have placed an order
+	quiet   bool    // whether to make no notes
 	large   *large  // your large order, or nil
+	race    *race   // the race you are in, or nil
+	records map[string]record
 
 	bars  []Bar
 	tape  []Print // newest last
@@ -54,7 +58,7 @@ type Bar struct {
 	Low    int64   `json:"l"`
 	Close  int64   `json:"c"`
 	Volume int64   `json:"v"`
-	Value  float64 `json:"x"` // true value at the end of the interval
+	Value  float64 `json:"x"` // true value at the end of the interval, or 0 during a race
 	// Without is the last trade price in the same market without your orders, or 0
 	// if you had not placed any.
 	Without int64 `json:"w,omitempty"`
@@ -81,7 +85,7 @@ type Note struct {
 
 // New opens a market and plays the first minutes at once. j may be nil.
 func New(cfg sim.Config, j *journal.Writer) *Market {
-	m := &Market{speed: 10}
+	m := &Market{speed: 10, records: map[string]record{}}
 	m.open(cfg, j)
 	return m
 }
@@ -94,11 +98,25 @@ func (m *Market) open(cfg sim.Config, j *journal.Writer) {
 	}
 }
 
+// restart opens another market, and keeps the speed and your record.
+func (m *Market) restart(cfg sim.Config) error {
+	if m.journal != nil {
+		return errors.New("this session is being recorded, so it cannot be restarted from here")
+	}
+	cfg.Extra = m.sim.Config.Extra
+	*m = Market{speed: m.speed, ids: m.ids, records: m.records}
+	m.open(cfg, nil)
+	return nil
+}
+
 func (m *Market) step() {
 	m.without.Step()
 	m.sim.Step()
 	if m.large != nil {
 		m.withLarge(m.large.Act)
+	}
+	if m.race.running() {
+		m.runRace()
 	}
 	// Bars begin with the first trade: before it there is no price to draw.
 	if len(m.bars) > 0 && m.sim.Steps()%sim.StepsPerSecond == 0 {
@@ -118,7 +136,8 @@ func (m *Market) Advance(seconds float64) {
 	}
 	// After a long stall, such as a sleeping laptop, do not try to catch up.
 	m.carry += min(seconds, 1) * m.speed * sim.StepsPerSecond
-	for ; m.carry >= 1; m.carry-- {
+	for m.carry >= 1 && !m.paused { // the end of a race pauses it
+		m.carry--
 		m.step()
 	}
 }
@@ -188,7 +207,7 @@ func (m *Market) tell(events []engine.Event) {
 		e := &events[i]
 		id, side := yours(e)
 		m.active = m.active || id != 0
-		if id == 0 || m.large.owns(id) {
+		if id == 0 || m.quiet || m.large.owns(id) {
 			continue
 		}
 		qty := format.Thousands(e.Qty)
@@ -276,6 +295,7 @@ type Snapshot struct {
 	Kinds      []sim.KindMetrics    `json:"kinds"`
 	Fees       float64              `json:"fees"`
 	You        You                  `json:"you"`
+	Race       *Race                `json:"race"` // null if you are not in one
 }
 
 // Heat is how many shares were waiting at each price, bar by bar.
@@ -310,6 +330,9 @@ type You struct {
 	// Without is the last trade price in the same market without your orders, or 0
 	// if you have not placed any.
 	Without int64 `json:"without"`
+	// Bid and Ask are the best waiting prices of everyone else, or 0.
+	Bid int64 `json:"bid"`
+	Ask int64 `json:"ask"`
 }
 
 // Order is one of your working orders.
@@ -331,7 +354,12 @@ func (m *Market) Snapshot(barLength int64, count int) Snapshot {
 		Speed: m.speed, Paused: m.paused,
 		Auction: auction, Halted: auction && s.Halts() > 0, Blind: s.Config.BlindAuctions, EndsIn: s.AuctionEndsIn(), Halts: s.Halts(),
 		Last: s.Mark(), Start: sim.StartPrice, Kinds: s.ByKind(), Fees: v.Ledger.VenueIncome().Ticks() / 100,
-		Bars: m.merged(barLength, count), Tape: reversed(m.tape), Notes: reversed(m.notes),
+		Bars: m.merged(barLength, count), Tape: reversed(m.tape), Notes: reversed(m.notes), Race: m.raceState(),
+	}
+	if m.race.running() { // the computer does not know it either
+		for i := range out.Bars {
+			out.Bars[i].Value = 0
+		}
 	}
 	out.Heat = heat(out.Bars)
 	if auction && !out.Blind {
@@ -356,6 +384,7 @@ func (m *Market) Snapshot(barLength int64, count int) Snapshot {
 	if m.active {
 		out.You.Without = m.without.Mark()
 	}
+	out.You.Bid, out.You.Ask = m.others()
 	for _, o := range v.Engine.OrdersOf(sim.You) {
 		if !m.large.owns(o.ID) {
 			out.You.Orders = append(out.You.Orders, Order{o.ID, o.Side.String(), o.Type.String(), o.Price, o.Stop, o.Qty})
@@ -449,7 +478,7 @@ func heat(bars []Bar) Heat {
 
 // Request is something the person at the screen asks for.
 type Request struct {
-	Op string `json:"op"` // order, large, cancel, cancel-large, cancel-all, flatten, speed, pause, news, dump, reset
+	Op string `json:"op"` // see docs/api.md
 
 	Side     string `json:"side"`
 	Type     string `json:"type"`
@@ -470,6 +499,7 @@ type Request struct {
 	Bps      float64 `json:"bps"`
 	Scenario string  `json:"scenario"`
 	Seed     uint64  `json:"seed"`
+	Level    string  `json:"level"` // of a race: easy or hard
 }
 
 var reasons = map[engine.Reason]string{
@@ -491,9 +521,14 @@ func parseName[T ~uint8](s string, values ...T) (T, error) {
 
 // Do carries out a request. The error text is meant to be shown.
 func (m *Market) Do(r Request) error {
+	if err := m.race.refuse(r.Op); err != nil {
+		return err
+	}
 	switch r.Op {
 	case "order":
 		return m.order(r)
+	case "wait":
+		return m.wait(r)
 	case "large":
 		return m.startLarge(r)
 	case "cancel-large":
@@ -532,16 +567,15 @@ func (m *Market) Do(r Request) error {
 		m.sim.Dump(200_000, 2_000)
 		m.without.Dump(200_000, 2_000)
 	case "reset":
-		if m.journal != nil {
-			return errors.New("this session is being recorded, so it cannot be restarted from here")
-		}
 		cfg, err := sim.NewConfig(r.Scenario, r.Seed)
 		if err != nil {
 			return err
 		}
-		cfg.Extra = m.sim.Config.Extra
-		*m = Market{speed: m.speed, ids: m.ids}
-		m.open(cfg, nil)
+		return m.restart(cfg)
+	case "race":
+		return m.startRace(r)
+	case "leave-race":
+		m.race, m.paused = nil, false
 	default:
 		return fmt.Errorf("unknown request %q", r.Op)
 	}
@@ -568,6 +602,71 @@ func (m *Market) order(r Request) error {
 		Owner: sim.You, Side: side, Type: typ, TIF: tif, Qty: r.Qty,
 		Price: r.Price, Stop: r.Stop, Display: r.Display, PostOnly: r.PostOnly,
 	})
+}
+
+// others returns the best prices at which anyone but you waits, or 0.
+func (m *Market) others() (bid, ask int64) {
+	orders, yours := m.sim.You().Orders(), map[int64]int{}
+	for _, o := range orders {
+		if o.Type == engine.Limit {
+			yours[o.Price]++
+		}
+	}
+	best := func(levels []engine.Level) int64 {
+		for _, l := range levels {
+			if l.Orders > yours[l.Price] {
+				return l.Price
+			}
+		}
+		return 0
+	}
+	bids, asks := m.sim.Venue.Engine.Depth(len(orders) + 1)
+	return best(bids), best(asks)
+}
+
+// wait makes your orders on one side add up to a number of shares that wait at the
+// best price. Those that are there already keep their place in the queue, and the
+// others are cancelled.
+func (m *Market) wait(r Request) error {
+	side, err := parseName(r.Side, engine.Buy, engine.Sell)
+	if err != nil {
+		return err
+	}
+	best, ask := m.others()
+	if side == engine.Sell {
+		best = ask
+	}
+	you := m.sim.You()
+	waiting := slices.DeleteFunc(you.Orders(), func(o engine.OpenOrder) bool {
+		return o.Type != engine.Limit || o.Side != side || m.large.owns(o.ID)
+	})
+	room := you.Room(side) - m.large.claims(you, side)
+	for _, o := range waiting {
+		room += o.Qty
+	}
+	switch {
+	case r.Qty <= 0:
+		return errors.New(reasons[engine.BadOrder])
+	case r.Qty > room:
+		return m.pastLimit()
+	case you.InAuction():
+		return errors.New("there is no best price during an auction: try again when it is over")
+	case best == 0:
+		return errors.New("nobody else is waiting on that side, so there is no best price")
+	}
+	m.quiet = true
+	for _, o := range waiting {
+		if o.Price == best && o.Qty <= r.Qty {
+			r.Qty -= o.Qty
+		} else {
+			you.Cancel(o.ID)
+		}
+	}
+	m.quiet = false
+	if r.Qty == 0 {
+		return nil
+	}
+	return m.submit(engine.Command{Owner: sim.You, Side: side, Price: best, Qty: r.Qty})
 }
 
 func (m *Market) cancelAll() error {

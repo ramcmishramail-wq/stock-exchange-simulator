@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Stock exchange simulator</title>
-<meta name="description" content="A stock exchange with about a hundred simulated traders. Trade against them, release news, or set off a crash and watch trading halt.">
+<meta name="description" content="A stock exchange with about a hundred simulated traders. Trade against them, race the computer, or set off a crash and watch trading halt.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -19,7 +19,7 @@
   <p id="clock"></p>
   <div class="controls">
     <button id="pause" type="button">Pause</button>
-    <fieldset id="speed">
+    <fieldset class="chips" id="speed">
       <legend class="hidden">Speed</legend>
       <label><input type="radio" name="speed" value="1"><span>1×</span></label>
       <label><input type="radio" name="speed" value="10"><span>10×</span></label>
@@ -28,6 +28,58 @@
     </fieldset>
   </div>
 </header>
+
+<section class="race" id="race" aria-label="Race the computer" hidden>
+  <div class="bar" data-in="none">
+    <h2>Race the computer</h2>
+    <p>You each buy 20,000 shares in 10 minutes. Can you do it for less?</p>
+    <span class="choices">
+      <button type="button" class="main" data-race="easy">Easy</button>
+      <button type="button" class="main" data-race="hard">Hard</button>
+    </span>
+  </div>
+  <div class="rules" data-in="ready">
+    <h2>Buy <span id="race-shares"></span> shares, and pay less than the computer</h2>
+    <ul>
+      <li id="race-time"></li>
+      <li id="race-rival"></li>
+      <li><b>Buy now</b> pays what sellers ask. <b>Wait</b> costs less, but then someone has to come and sell to you.</li>
+      <li>What counts is what you pay extra: everything above the dotted line, and fees. That line is the price without you, so it does not matter if the price happens to rise.</li>
+    </ul>
+    <button type="button" class="main" id="go">Go</button>
+  </div>
+  <div class="over" data-in="over">
+    <h2 id="race-result" tabindex="-1"></h2>
+    <p id="race-tip"></p>
+    <p class="hint" id="race-record"></p>
+  </div>
+  <table class="lanes" data-in="running over">
+    <thead><tr><th id="race-left"></th><th></th><th>Shares</th><th title="What the shares cost above the price without you, with fees">Paid extra</th></tr></thead>
+    <tbody>
+      <tr class="me"><th scope="row">You</th><td><div class="lane"><i></i></div></td><td></td><td></td></tr>
+      <tr><th scope="row">Computer</th><td><div class="lane"><i></i></div></td><td></td><td></td></tr>
+    </tbody>
+  </table>
+  <div class="act" data-in="running">
+    <fieldset class="chips" id="lot">
+      <legend class="hidden">Shares at a time</legend>
+      <label><input type="radio" name="lot" value="500"><span>500</span></label>
+      <label><input type="radio" name="lot" value="1000" checked><span>1,000</span></label>
+      <label><input type="radio" name="lot" value="2000"><span>2,000</span></label>
+      <label><input type="radio" name="lot" value="5000"><span>5,000</span></label>
+    </fieldset>
+    <button type="button" class="main" id="wait">Wait</button>
+    <button type="button" class="buy" id="take">Buy now</button>
+    <p><span id="waiting"></span> <button type="button" id="unwait">Cancel</button></p>
+  </div>
+  <div class="choices" data-in="over">
+    <button type="button" class="main" id="race-new">New race</button>
+    <button type="button" id="race-again">Same day again</button>
+    <button type="button" id="race-other"></button>
+    <button type="button" data-request='{"op":"leave-race"}'>Keep trading</button>
+  </div>
+  <p class="error" id="race-error" role="alert"></p>
+</section>
 
 <main>
   <section class="price" aria-labelledby="price-title">
@@ -42,14 +94,14 @@
         </select>
       </label>
       <label class="check" title="The brighter the glow, the more shares are waiting at that price"><input type="checkbox" id="heat" checked> Waiting orders</label>
-      <label class="check"><input type="checkbox" id="truth"> True value <i class="key"></i></label>
+      <label class="check" id="value"><input type="checkbox" id="truth"> True value <i class="key"></i></label>
       <label class="check" id="ghost" title="What the price would have been without your orders" hidden><input type="checkbox" id="without" checked> Without you <i class="key dots"></i></label>
     </div>
     <div class="plot">
       <canvas id="chart" role="img" aria-label="Candlestick chart of the price"></canvas>
       <div id="tip" hidden></div>
     </div>
-    <div class="bar shake">
+    <div class="bar" id="shake">
       <span>Shake the market:</span>
       <button type="button" data-request='{"op":"news","bps":60}'>Good news</button>
       <button type="button" data-request='{"op":"news","bps":-60}'>Bad news</button>
@@ -60,7 +112,7 @@
   <section class="ticket" aria-labelledby="ticket-title">
     <h2 id="ticket-title">Place an order</h2>
     <form id="order" novalidate>
-      <fieldset class="sides">
+      <fieldset class="chips sides">
         <legend class="hidden">Side</legend>
         <label class="buy"><input type="radio" name="side" value="buy" checked><span>Buy</span></label>
         <label class="sell"><input type="radio" name="side" value="sell"><span>Sell</span></label>

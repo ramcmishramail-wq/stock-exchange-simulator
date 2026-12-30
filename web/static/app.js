@@ -168,6 +168,100 @@ function renderAccount() {
   }
 }
 
+// --- The race -----------------------------------------------------------------
+
+const minutes = (s) => `${Math.floor(s / 60)}:${pad(s % 60)}`;
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const lot = () => Number(document.querySelector("[name=lot]:checked").value);
+const missing = () => Math.max(0, state.race.shares - state.race.you.shares);
+const waiting = () => state.you.orders.filter((o) => o.side === "buy" && o.type === "limit");
+const total = (orders) => orders.reduce((sum, o) => sum + o.qty, 0);
+
+// outcome says who won, in one sentence.
+function outcome({ result, you, rival }) {
+  if (!result) return "";
+  const winner = { won: "You win", lost: "The computer wins", tied: "It is a tie" }[result];
+  return `${winner}: you paid ${whole(you.extra)} extra, and the computer ${whole(rival.extra)}.`;
+}
+
+let phase; // none, ready, running or over
+
+function showPhase(next) {
+  const box = $("race"), busy = box.contains(document.activeElement);
+  phase = next;
+  box.hidden = false;
+  for (const el of box.querySelectorAll("[data-in]")) el.hidden = !el.dataset.in.split(" ").includes(phase);
+  document.body.classList.toggle("racing", phase === "running");
+  $("value").hidden = $("shake").hidden = phase === "ready" || phase === "running";
+  // The button that was pressed is gone, so the keyboard goes on to the next one. At
+  // the end that is the result, so that one more press does not start a new race.
+  const target = phase === "over" ? $("race-result") : box.querySelector(`[data-in~="${phase}"] .main`);
+  if (busy) target.focus({ preventScroll: true });
+  if (phase === "over") box.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+function renderRace() {
+  const { race, you } = state;
+  if (race) {
+    set($("race-result"), outcome(race));
+    set($("race-tip"), race.tip);
+  }
+  const next = !race ? "none" : race.result ? "over" : state.paused && race.ends_in === race.seconds ? "ready" : "running";
+  if (next !== phase) showPhase(next);
+  if (!race) return;
+
+  const seconds = race.seconds / state.speed;
+  set($("race-shares"), whole(race.shares));
+  set($("race-time"), `You have ${plural(race.seconds / 60, "minute")} in the market. At ${state.speed}× speed that takes ${seconds < 60 ? plural(Math.round(seconds), "second") : plural(Math.round(seconds / 60), "minute")}.`);
+  set($("race-rival"), `The computer does the same on the same day, in a market of its own. ${race.level === "hard" ? "It waits until someone sells to it." : "It buys a little every second, at the price that sellers ask."}`);
+  set($("race-left"), phase === "over" ? "" : `${minutes(race.ends_in)} left`);
+  set($("race-record"), `You have won ${race.won} of ${plural(race.played, "race")} against the ${race.level} computer.`);
+  set($("race-other"), race.level === "hard" ? "Easy computer" : "Hard computer");
+
+  const passed = 100 * (1 - race.ends_in / race.seconds);
+  [race.you, race.rival].forEach(({ shares, extra }, i) => {
+    const [, lane, bought, paid] = $("race").querySelectorAll(".lanes tbody tr")[i].cells;
+    lane.firstChild.style.setProperty("--done", `${Math.min(100, Math.max(0, (100 * shares) / race.shares))}%`);
+    lane.firstChild.style.setProperty("--due", `${passed}%`);
+    set(bought, whole(shares));
+    set(paid, whole(extra));
+  });
+
+  const orders = waiting(), prices = orders.map((o) => o.price);
+  const closed = state.auction || race.ends_in === 0 || !missing();
+  const waits = orders.length ? `${whole(total(orders))} waiting at ${[...new Set([Math.min(...prices), Math.max(...prices)])].map(price).join(" to ")}` : "None of your orders is waiting";
+  set($("waiting"), !missing() ? "You have all your shares" : state.auction ? "Trading is halted" : waits);
+  set($("wait"), you.bid ? `Wait at ${price(you.bid)}` : "Wait");
+  set($("take"), you.ask ? `Buy now at ${price(you.ask)}` : "Buy now");
+  $("wait").disabled = closed || !you.bid;
+  $("take").disabled = closed || !you.ask;
+  set($("unwait"), missing() ? "Cancel" : "Skip to the end");
+  $("unwait").disabled = missing() > 0 && !orders.length;
+}
+
+const race = (level, seed = 1 + Math.floor(Math.random() * 999_999)) => async () => {
+  if (await request({ op: "race", level, seed }, "race-error")) {
+    $("price").value = "";
+    scrollTo({ top: 0, behavior: "smooth" });
+  }
+};
+
+for (const button of document.querySelectorAll("[data-race]")) {
+  button.addEventListener("click", () => race(button.dataset.race)());
+}
+$("race-new").addEventListener("click", () => race(state.race.level)());
+$("race-again").addEventListener("click", () => race(state.race.level, state.seed)());
+$("race-other").addEventListener("click", () => race(state.race.level === "hard" ? "easy" : "hard")());
+$("go").addEventListener("click", () => request({ op: "pause", paused: false }, "race-error"));
+$("wait").addEventListener("click", () => request({ op: "wait", side: "buy", qty: Math.min(lot(), missing()) }, "race-error"));
+$("take").addEventListener("click", async () => {
+  const qty = Math.min(lot(), missing()), left = missing() - qty;
+  // Orders that wait for more than is still needed after this would buy too much.
+  if (total(waiting()) > left) await request(left ? { op: "wait", side: "buy", qty: left } : { op: "cancel-all" }, "race-error");
+  await request({ op: "order", side: "buy", type: "market", tif: "gtc", qty }, "race-error");
+});
+$("unwait").addEventListener("click", () => request(missing() ? { op: "cancel-all" } : { op: "speed", speed: 120 }, "race-error"));
+
 function renderHeader() {
   set($("last"), price(state.last));
   const change = (state.last / state.start - 1) * 100;
@@ -181,7 +275,7 @@ function renderHeader() {
   }
   if (state.paused) [news, left] = [state.halted ? "Paused, with trading halted" : "Paused", ""];
   set($("state"), news + left);
-  set($("news"), news);
+  set($("news"), (state.race && outcome(state.race)) || news);
   $("state").className = state.auction || state.paused ? "stopped" : "";
   $("state").title = `Trading halts so far: ${state.halts}`;
   set($("clock"), `${clock(state.time)} elapsed, ${whole(state.volume)} shares`);
@@ -197,7 +291,7 @@ function renderChart() {
   const lines = [
     clock(b.t), `Open  ${price(b.o)}`, `High  ${price(b.h)}`, `Low   ${price(b.l)}`, `Close ${price(b.c)}`, `${whole(b.v)} shares`,
   ];
-  if ($("truth").checked) lines.push(`True value ${price(b.x)}`);
+  if ($("truth").checked && b.x) lines.push(`True value ${price(b.x)}`);
   if ($("without").checked && b.w) lines.push(`Without you ${price(b.w)}`);
   const here = $("heat").checked && waitingAt(state, state.bars.indexOf(b), y.price(hover.y));
   if (here) lines.push(`About ${whole(here.shares)} waiting`, here.step > 1 ? `at ${price(here.low)} to ${price(here.low + here.step - 1)}` : `at ${price(here.low)}`);
@@ -209,6 +303,7 @@ function renderChart() {
 
 function render() {
   renderHeader();
+  renderRace();
   renderBook();
   renderTape();
   renderAccount();

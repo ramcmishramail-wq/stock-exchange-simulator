@@ -166,6 +166,41 @@ func TestSpeedVerdict(t *testing.T) {
 	}
 }
 
+func TestRacePlayers(t *testing.T) {
+	const days = 4
+	for _, p := range []player{players[playAllAtOnce], players[playWaitOnTime]} {
+		hard, err := p.play("hard", days)
+		if err != nil {
+			t.Fatal(err)
+		}
+		easy, err := p.play("easy", days)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range hard {
+			if hard[i].You != easy[i].You || hard[i].Rival == easy[i].Rival {
+				t.Errorf("%s, day %d: against the hard computer %+v, and against the easy one %+v", p.name, i+1, hard[i], easy[i])
+			}
+		}
+		// The game keeps count too.
+		if last := hard[days-1]; last.Played != days || beaten(hard, hard) != float64(last.Won)/days {
+			t.Errorf("%s: beat it in %.2f of the races, but the game says %d of %d", p.name, beaten(hard, hard), last.Won, last.Played)
+		}
+	}
+}
+
+func TestRaceVerdict(t *testing.T) {
+	for want, c := range map[string][2]float64{
+		"Yes: the best of these ways to play beat the hard computer in 71% of the races. Without waiting, nobody ever beat it.":                 {0.71, 0},
+		"Yes: the best of these ways to play beat the hard computer in 50% of the races. Without waiting, it was beaten in at most 20%.":        {0.5, 0.2},
+		"Not often: even the best of these ways to play beat the hard computer in only 30% of the races. Without waiting, nobody ever beat it.": {0.3, 0},
+	} {
+		if got := raceVerdict(c[0], c[1]); got != want {
+			t.Errorf("got  %s\nwant %s", got, want)
+		}
+	}
+}
+
 func read(t *testing.T, name string) string {
 	t.Helper()
 	text, err := os.ReadFile(filepath.Join("..", name))
@@ -235,6 +270,17 @@ func TestResultsSupportTheText(t *testing.T) {
 	}
 	support("makers who stay buy until they may not hold any more", stayed > 0.95*48_000 && left < stayed)
 
+	// The tips after a race give this advice.
+	var saved [3]Estimate
+	_, text, _ = strings.Cut(results, " Waiting with 1,000 cost ")
+	if _, err := fmt.Sscanf(text, "%f ± %f less than buying 1,000 now. Waiting with 5,000 cost %f ± %f more than with 1,000, because so many shares at a time push the price up. And not running ahead of time saved another %f ± %f",
+		&saved[0].Mean, &saved[0].Err, &saved[1].Mean, &saved[1].Err, &saved[2].Mean, &saved[2].Err); err != nil {
+		t.Fatal(err)
+	}
+	for i, advice := range []string{"waiting is cheaper", "wait with few shares", "do not run ahead of time"} {
+		support(advice, direction(saved[i]) > 0)
+	}
+
 	learning := published(t, "### Should they listen to their customers?")
 	const kurt = 3
 	support("the kurtosis rises when makers react more strongly than is good for them",
@@ -288,11 +334,27 @@ func TestReadmeRepeatsTheResults(t *testing.T) {
 			t.Errorf("the README should say %q", want)
 		}
 	}
+	// Rows of the race that are the same apart from their name.
+	for row, want := range map[string]string{
+		"Buy now, everything":                               "Buy everything at once",
+		"Buy now, 1,000 every 30 seconds":                   "Buy 1,000 every 30 seconds",
+		"Wait with 1,000, and press again every 20 seconds": "Wait at the best price with 1,000",
+		"The same, but cancel while you are ahead of time":  "The same, but only while you are not ahead of time",
+	} {
+		_, line, found := strings.Cut(results, "\n| "+row+" |")
+		line, _, _ = strings.Cut(line, "\n")
+		if !found || !strings.Contains(readme, "\n| "+want+" |"+line+"\n") {
+			t.Errorf("the README should say %q after %q", line, want)
+		}
+	}
 	// Sentences that quote a number.
 	flat := strings.Join(strings.Fields(readme), " ")
 	for _, c := range [][2]string{
 		{"changed the average price by 11 times what the slow order cost", "changed the average price by 11 times what the slow purchase cost"},
 		{"about 1.2% of a day's trading", "about 1% of a day's trading"},
+		{"ways to play were tried in 120 races each", "ways to play were tried in 120 races each"},
+		{"You both buy 20,000 shares in 10 minutes", "You each buy 20,000 shares in ten minutes"},
+		{"for shares worth about 2 million", "The shares are worth about 2 million"},
 		{"win back 59% of what they had lost", "won back at most 59% of it"},
 		{"the quoted spread rose from 1.79 to 4.66 bp", "2.6 times as wide"},
 		{"pushed the price 9.0 ± 1.1 times as far", "about nine times as far"},

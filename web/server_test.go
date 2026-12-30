@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ramcmishramail-wq/stock-exchange-simulator/internal/format"
 	"github.com/ramcmishramail-wq/stock-exchange-simulator/live"
 	"github.com/ramcmishramail-wq/stock-exchange-simulator/sim"
 )
@@ -96,6 +99,45 @@ func TestPageOffersEveryScenario(t *testing.T) {
 	}
 	if names, _ := sim.Scenarios(); !slices.Equal(offers, names) {
 		t.Errorf("the page offers %q, but the scenarios are %q", offers, names)
+	}
+}
+
+// The page names the size of the race before there is one, and its buttons must send
+// something that the market understands.
+func TestPageAgreesWithTheMarket(t *testing.T) {
+	file, err := static.ReadFile("static/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, srv := string(file), start(t)
+	state := func() (s live.Snapshot) {
+		t.Helper()
+		if _, body := get(t, srv.URL+"/api/state"); json.Unmarshal([]byte(body), &s) != nil {
+			t.Fatal(body)
+		}
+		return s
+	}
+	buttons := regexp.MustCompile(`data-request='([^']+)'`).FindAllStringSubmatch(page, -1)
+	if len(buttons) < 5 {
+		t.Errorf("found only %d buttons with a request", len(buttons))
+	}
+	for _, m := range buttons {
+		if code, body := post(t, srv.URL+"/api/do", html.UnescapeString(m[1])); code != 200 {
+			t.Errorf("%s: status %d, %s", m[1], code, body)
+		}
+	}
+	levels := regexp.MustCompile(`data-race="([^"]+)"`).FindAllStringSubmatch(page, -1)
+	if len(levels) != 2 {
+		t.Errorf("found %d levels", len(levels))
+	}
+	for _, m := range levels {
+		if code, body := post(t, srv.URL+"/api/do", `{"op":"race","seed":1,"level":"`+m[1]+`"}`); code != 200 {
+			t.Fatalf("%s: status %d, %s", m[1], code, body)
+		}
+		race := state().Race
+		if want := fmt.Sprintf("You each buy %s shares in %d minutes.", format.Thousands(race.Shares), race.Seconds/60); race.Level != m[1] || !strings.Contains(page, want) {
+			t.Errorf("in the race %+v the page should say %q", race, want)
+		}
 	}
 }
 

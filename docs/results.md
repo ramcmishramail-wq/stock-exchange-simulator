@@ -98,6 +98,27 @@ When the order over 20 minutes ended, it had pushed the price up by 9.3 ± 0.5 b
 | 100,000 | 8.2 ± 0.2 | 5.7 ± 0.2 | 9.3 ± 0.5 |
 | 300,000 | 21.1 ± 0.3 | 17.4 ± 0.5 | 25.6 ± 1.5 |
 
+## Can you beat the computer?
+
+**Yes: the best of these ways to play beat the hard computer in 71% of the races. Without waiting, nobody ever beat it.**
+
+In the live view you can race the computer. You both buy 20,000 shares in 10 minutes of the same normal day, each in a market of your own. What counts is what the shares cost extra: what you pay above the price at the same moments without you, fees included. So it does not matter if the price happens to rise. The easy computer buys a little every second at the price that sellers ask. The hard one waits at the best price until someone sells to it, and pays more only when it is late.
+
+Here simple ways to play were tried in 120 races each. They press the same buttons that you have.
+
+| What you do | Paid extra | Beats the easy computer | Beats the hard computer |
+|---|---:|---:|---:|
+| Do nothing, so that everything is bought when time is up | 1,155 ± 32 | 2% | 0% |
+| Buy now, everything | 1,087 ± 21 | 4% | 0% |
+| Buy now, 1,000 every 30 seconds | 659 ± 14 | 53% | 0% |
+| Wait with 5,000, and press again every 20 seconds | 690 ± 31 | 49% | 16% |
+| Wait with 1,000, and press again every 20 seconds | 328 ± 14 | 100% | 49% |
+| The same, but cancel while you are ahead of time | 291 ± 14 | 99% | 71% |
+| *The easy computer* | 671 ± 12 | | |
+| *The hard computer* | 342 ± 12 | | |
+
+The extra is in units of the currency, for shares worth about 2 million. Waiting with 1,000 cost 330 ± 14 less than buying 1,000 now. Waiting with 5,000 cost 362 ± 29 more than with 1,000, because so many shares at a time push the price up. And not running ahead of time saved another 38 ± 9.
+
 ## What market makers change
 
 What a taker pays, the effective spread, splits in two: the realised spread is what the other side keeps after 30 seconds, and price impact is how far the price then moves against them.
