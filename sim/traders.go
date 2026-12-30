@@ -332,12 +332,12 @@ func (m *maker) act(s *Sim) {
 	}
 	limit := float64(s.Venue.Limit(m.id))
 	pos := float64(m.position(s))
-	half := m.width + 0.8*s.market.vol
+	half := s.Config.MakerWidth * (m.width + 0.8*s.market.vol)
 	step := 1 + s.market.vol/2
 	if s.auction() { // far less certain of the price, so quote much wider
 		half, step = s.market.mid*0.002, s.market.mid*0.001
 	}
-	m.estimate += (s.market.mid-m.estimate)*0.2 + m.learn*(s.market.flow-m.seen)/1000
+	m.estimate += (s.market.mid-m.estimate)*0.2 + s.Config.MakerLearning*m.learn*(s.market.flow-m.seen)/1000
 	m.seen = s.market.flow
 	fair := m.estimate - m.lean*pos/limit
 	for i, side := range [2]engine.Side{engine.Buy, engine.Sell} {
@@ -424,6 +424,39 @@ func (n *institution) pickSide(s *Sim, pos int64) engine.Side {
 		return sideOf(float64(-pos))
 	}
 	return n.trader.side()
+}
+
+// --- Fast trader -----------------------------------------------------------
+
+// fast learns the true value the moment it changes, as a firm might that watches
+// a related market over a quick connection. It takes every resting order whose
+// price is out of date, then lets go of the position at the best price.
+type fast struct {
+	trader
+	edge float64 // smallest mispricing worth taking, as a fraction
+}
+
+func newFast(t trader) agent { return &fast{t, t.between(1.5e-4, 2.5e-4)} }
+
+func (f *fast) act(s *Sim) {
+	f.expire(s)
+	if s.auction() {
+		return
+	}
+	worth := s.Value()
+	cheap, dear := int64(worth*(1-f.edge)), int64(math.Ceil(worth*(1+f.edge)))
+	bid, ask := s.Venue.Engine.Best()
+	switch pos := f.position(s); {
+	case ask > 0 && ask <= cheap:
+		f.send(s, engine.Command{Side: engine.Buy, TIF: engine.IOC, Qty: 10 * lot, Price: cheap})
+	case bid >= dear:
+		f.send(s, engine.Command{Side: engine.Sell, TIF: engine.IOC, Qty: 10 * lot, Price: dear})
+	case len(f.working) > 0:
+	case pos > 0:
+		f.rest(s, engine.Command{Side: engine.Sell, Qty: min(5*lot, pos), Price: max(s.touch(engine.Sell), int64(math.Ceil(worth)))}, 3)
+	case pos < 0:
+		f.rest(s, engine.Command{Side: engine.Buy, Qty: min(5*lot, -pos), Price: min(s.touch(engine.Buy), int64(worth))}, 3)
+	}
 }
 
 // --- Distressed seller -----------------------------------------------------

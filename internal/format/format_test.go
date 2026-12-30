@@ -9,3 +9,11 @@ func TestThousands(t *testing.T) {
 		}
 	}
 }
+
+func TestSigned(t *testing.T) {
+	for n, want := range map[int64]string{0: "0", 1500: "+1,500", -1500: "-1,500"} {
+		if got := Signed(n); got != want {
+			t.Errorf("Signed(%d) = %q, want %q", n, got, want)
+		}
+	}
+}

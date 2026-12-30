@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Stock exchange simulator</title>
-<meta name="claude:search" content="A live stock exchange simulator. Watch an order book match orders from about a hundred simulated traders on a candlestick chart, trade against them with market, limit, stop and iceberg orders, and set off news or a crash to see trading halt and reopen. A dark trading-terminal screen with a chart, order book, trade tape and order form.">
+<meta name="description" content="A stock exchange with about a hundred simulated traders. Trade against them, release news, or set off a crash and watch trading halt.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -40,7 +40,8 @@
           <option value="300">5 minutes</option>
         </select>
       </label>
-      <label class="check"><input type="checkbox" id="truth"> Show the true value</label>
+      <label class="check" title="The brighter the glow, the more shares are waiting at that price"><input type="checkbox" id="heat" checked> Waiting orders</label>
+      <label class="check"><input type="checkbox" id="truth"> True value</label>
     </div>
     <div class="plot">
       <canvas id="chart" role="img" aria-label="Candlestick chart of the price"></canvas>
@@ -144,6 +145,7 @@
           <option value="busy">Busy day with news</option>
           <option value="thin">One market maker</option>
           <option value="no-makers">No market makers</option>
+          <option value="fast-trader">One very fast trader</option>
           <option value="flash-crash">Flash crash, with trading halts</option>
           <option value="flash-crash-no-halt">Flash crash, no halts</option>
           <option value="flash-crash-blind-halt">Flash crash, halts with a hidden auction price</option>
@@ -151,7 +153,7 @@
       </label>
       <label>Seed <input id="seed" type="number" inputmode="numeric" min="0" step="1" value="1"></label>
       <button>Start</button>
-      <p class="hint">The same seed always gives the same traders and news. In the crash scenarios the selling starts at 0:20:00.</p>
+      <p class="hint">The same seed always gives the same traders and news. In the crash scenarios the selling starts 20 to 30 minutes in.</p>
     </form>
   </section>
 </main>

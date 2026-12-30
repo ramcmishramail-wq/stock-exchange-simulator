@@ -25,7 +25,40 @@ export function barAt(canvas, state, { count }, x) {
   return state.bars[Math.floor(x / slot) - first];
 }
 
-export function drawChart(canvas, state, { bar, count, truth, hover }) {
+const SCALE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+const glow = document.createElement("canvas");
+
+// drawHeat paints how many shares wait at each price, one pixel per cell, and
+// stretches that over the plot.
+function drawHeat(g, { heat, bars }, rgb, x, y, slot) {
+  if (!heat.cells) return;
+  glow.width = bars.length;
+  glow.height = heat.rows;
+  const ink = glow.getContext("2d");
+  const image = ink.createImageData(glow.width, glow.height);
+  for (let i = 0; i < heat.cells.length; i++) {
+    const column = Math.floor(i / heat.rows), row = heat.rows - 1 - (i % heat.rows);
+    const at = 4 * (row * glow.width + column);
+    image.data.set(rgb, at);
+    image.data[at + 3] = 2.6 * SCALE.indexOf(heat.cells[i]);
+  }
+  ink.putImageData(image, 0, 0);
+  const top = y(heat.low + heat.rows * heat.step - 0.5), bottom = y(heat.low - 0.5);
+  g.imageSmoothingEnabled = false;
+  g.drawImage(glow, x(0) - slot / 2, top, slot * bars.length, bottom - top);
+}
+
+// waitingAt is about how many shares waited near a price at the end of bar i.
+export function waitingAt({ heat }, i, at) {
+  const row = Math.floor((Math.round(at) - heat.low) / heat.step);
+  if (!heat.cells || i < 0 || row < 0 || row >= heat.rows) return null;
+  const shares = heat.most * (SCALE.indexOf(heat.cells[i * heat.rows + row]) / 63) ** 2;
+  const round = 10 ** Math.max(0, Math.floor(Math.log10(shares || 1)) - 1);
+  return { shares: Math.round(shares / round) * round, low: heat.low + row * heat.step, step: heat.step };
+}
+
+// drawChart returns the price scale, or nothing if there is nothing to draw yet.
+export function drawChart(canvas, state, { bar, count, truth, heat, hover }) {
   const w = canvas.clientWidth, h = canvas.clientHeight, dpr = devicePixelRatio || 1;
   if (!w || !h || !state.bars.length) return;
   if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
@@ -54,6 +87,15 @@ export function drawChart(canvas, state, { bar, count, truth, hover }) {
   hi += room;
   const y = (p) => 6 + ((hi - p) / (hi - lo)) * (priceH - 6);
   const x = (i) => (first + i + 0.5) * slot;
+
+  if (heat) {
+    g.save();
+    g.beginPath();
+    g.rect(0, 0, plotW, priceH);
+    g.clip();
+    drawHeat(g, state, [122, 142, 255], x, y, slot);
+    g.restore();
+  }
 
   // Grid and price labels.
   const step = niceStep(hi - lo, Math.max(3, priceH / 60));
@@ -151,4 +193,5 @@ export function drawChart(canvas, state, { bar, count, truth, hover }) {
       g.stroke();
     }
   }
+  return { price: (at) => hi - ((at - 6) / (priceH - 6)) * (hi - lo) };
 }

@@ -7,6 +7,7 @@ package sim
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"strings"
 
@@ -52,6 +53,12 @@ type Config struct {
 	Momentum     int `json:"momentum"`
 	Noise        int `json:"noise"`
 	Institutions int `json:"institutions"`
+	Fast         int `json:"fast"`
+
+	// MakerWidth and MakerLearning scale how wide market makers quote and how
+	// much each trade changes their mind. 1 is the usual amount.
+	MakerWidth    float64 `json:"maker_width"`
+	MakerLearning float64 `json:"maker_learning"`
 
 	// PanicBps is the one-minute price move that makes the average market
 	// maker pull its quotes. 0 means they never do.
@@ -68,8 +75,12 @@ type scenario struct {
 	change      func(*Config)
 }
 
+// crash starts the selling at a random moment from 20 to 30 minutes in. How deep
+// a crash goes depends on when it starts, because the price band moves every 30
+// seconds, so a fixed moment would measure that moment and not the rule.
 func crash(c *Config) {
-	c.CrashAt, c.CrashShares, c.CrashRate = 1200, 200_000, 2_000
+	c.CrashAt = 1200 + rand.New(rand.NewPCG(c.Seed, 2)).IntN(600)
+	c.CrashShares, c.CrashRate = 200_000, 2_000
 }
 
 var scenarios = []scenario{
@@ -80,7 +91,8 @@ var scenarios = []scenario{
 	}},
 	{"thin", "One market maker instead of four.", func(c *Config) { c.Makers = 1 }},
 	{"no-makers", "No market makers at all.", func(c *Config) { c.Makers = 0 }},
-	{"flash-crash", "Twenty minutes in, a distressed seller dumps a huge position. Halts are on.", crash},
+	{"fast-trader", "One trader learns the true value at once and takes every price that is out of date.", func(c *Config) { c.Fast = 1 }},
+	{"flash-crash", "Twenty to thirty minutes in, a distressed seller dumps a huge position. Halts are on.", crash},
 	{"flash-crash-no-halt", "The same crash with trading halts switched off.", func(c *Config) {
 		crash(c)
 		c.BandBps = 0
@@ -107,7 +119,7 @@ func NewConfig(name string, seed uint64) (Config, error) {
 		Fees:        ledger.Fees{MakerPPM: -20, TakerPPM: 30},
 		ValueVolBps: 1.2, NewsPerHour: 2, NewsBps: 25,
 		Makers: 4, Values: 24, Momentum: 16, Noise: 60, Institutions: 3,
-		PanicBps: 200,
+		MakerWidth: 1, MakerLearning: 1, PanicBps: 200,
 	}
 	i := slices.IndexFunc(scenarios, func(s scenario) bool { return s.Name == name })
 	if i < 0 {

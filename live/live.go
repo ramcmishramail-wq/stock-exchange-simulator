@@ -19,6 +19,8 @@ const (
 	tapeLength = 40
 	noteLength = 12
 	bookDepth  = 12
+	heatDepth  = 100 // prices per side remembered for the heat map
+	heatRows   = 80
 	// WarmUp is how much of the session has already happened when a market
 	// opens on screen, so that there is something to look at.
 	WarmUp = 15 * 60
@@ -50,6 +52,8 @@ type Bar struct {
 	Close  int64   `json:"c"`
 	Volume int64   `json:"v"`
 	Value  float64 `json:"x"` // true value at the end of the interval
+
+	book []engine.Level // the orders then waiting, on both sides
 }
 
 // Print is one trade on the tape.
@@ -88,7 +92,9 @@ func (m *Market) step() {
 	m.sim.Step()
 	// Bars begin with the first trade: before it there is no price to draw.
 	if len(m.bars) > 0 && m.sim.Steps()%sim.StepsPerSecond == 0 {
-		m.bar(m.sim.Second()).Value = m.sim.Value()
+		b := m.bar(m.sim.Second())
+		bids, asks := m.sim.Venue.Engine.Depth(heatDepth)
+		b.Value, b.book = m.sim.Value(), append(bids, asks...)
 	}
 }
 
@@ -112,7 +118,7 @@ func (m *Market) bar(second int64) *Bar {
 	}
 	for m.bars[len(m.bars)-1].Time < start {
 		last := m.bars[len(m.bars)-1]
-		m.bars = append(m.bars, Bar{Time: last.Time + barSeconds, Open: last.Close, High: last.Close, Low: last.Close, Close: last.Close, Value: last.Value})
+		m.bars = append(m.bars, Bar{Time: last.Time + barSeconds, Open: last.Close, High: last.Close, Low: last.Close, Close: last.Close, Value: last.Value, book: last.book})
 	}
 	if len(m.bars) > maxBars {
 		m.bars = append(m.bars[:0], m.bars[len(m.bars)-maxBars:]...)
@@ -202,6 +208,7 @@ type Snapshot struct {
 	Paused     bool                 `json:"paused"`
 	Auction    bool                 `json:"auction"`
 	Halted     bool                 `json:"halted"` // the auction follows a price-band halt
+	Blind      bool                 `json:"blind"`  // the auction price is kept secret
 	EndsIn     int64                `json:"ends_in"`
 	Halts      int                  `json:"halts"`
 	Last       int64                `json:"last"`
@@ -213,12 +220,27 @@ type Snapshot struct {
 	Bids       []BookLevel          `json:"bids"`
 	Asks       []BookLevel          `json:"asks"`
 	Bars       []Bar                `json:"bars"`
+	Heat       Heat                 `json:"heat"`
 	Tape       []Print              `json:"tape"` // newest first
 	Notes      []Note               `json:"notes"`
 	Kinds      []sim.KindMetrics    `json:"kinds"`
 	Fees       float64              `json:"fees"`
 	You        You                  `json:"you"`
 }
+
+// Heat is how many shares were waiting at each price, bar by bar.
+type Heat struct {
+	Low  int64 `json:"low"`  // the lowest price in the lowest row
+	Step int64 `json:"step"` // prices per row
+	Rows int   `json:"rows"`
+	Most int64 `json:"most"` // shares in the fullest cell
+	// Cells has one character per cell: the rows of the first bar from the
+	// lowest price up, then those of the next bar. Its place in heatScale,
+	// divided by 63 and squared, is the cell's share of Most.
+	Cells string `json:"cells"`
+}
+
+const heatScale = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
 // BookLevel is one visible price, and how much of it is yours.
 type BookLevel struct {
@@ -253,11 +275,12 @@ func (m *Market) Snapshot(barLength int64, count int) Snapshot {
 	out := Snapshot{
 		Time: s.Second(), Scenario: s.Config.Scenario, Seed: s.Config.Seed,
 		Speed: m.speed, Paused: m.paused,
-		Auction: auction, Halted: auction && s.Halts() > 0, EndsIn: s.AuctionEndsIn(), Halts: s.Halts(),
+		Auction: auction, Halted: auction && s.Halts() > 0, Blind: s.Config.BlindAuctions, EndsIn: s.AuctionEndsIn(), Halts: s.Halts(),
 		Last: s.Mark(), Start: sim.StartPrice, Kinds: s.ByKind(), Fees: v.Ledger.VenueIncome().Ticks() / 100,
 		Bars: m.merged(barLength, count), Tape: reversed(m.tape), Notes: reversed(m.notes),
 	}
-	if auction {
+	out.Heat = heat(out.Bars)
+	if auction && !out.Blind {
 		out.Indicative = v.Engine.Indicative()
 	}
 	if b := s.Config.BandBps; b > 0 {
@@ -317,13 +340,49 @@ func (m *Market) merged(length int64, count int) []Bar {
 		if n := len(out); n > 0 && out[n-1].Time == start {
 			o := &out[n-1]
 			o.High, o.Low, o.Close = max(o.High, b.High), min(o.Low, b.Low), b.Close
-			o.Volume, o.Value = o.Volume+b.Volume, b.Value
+			o.Volume, o.Value, o.book = o.Volume+b.Volume, b.Value, b.book
 			continue
 		}
 		b.Time = start
 		out = append(out, b)
 	}
 	return out
+}
+
+// heat adds up the orders waiting at the end of each bar, in rows that cover the
+// prices the chart shows.
+func heat(bars []Bar) Heat {
+	if len(bars) == 0 {
+		return Heat{}
+	}
+	lo, hi := bars[0].Low, bars[0].High
+	for _, b := range bars {
+		lo, hi = min(lo, b.Low), max(hi, b.High)
+		if b.Value > 0 {
+			lo, hi = min(lo, int64(b.Value)), max(hi, int64(b.Value)+1)
+		}
+	}
+	room := max(5, (hi-lo)/8)
+	lo, hi = max(1, lo-room), hi+room
+	h := Heat{Low: lo, Step: (hi-lo)/heatRows + 1}
+	h.Rows = int((hi-lo)/h.Step) + 1
+	shares := make([]int64, len(bars)*h.Rows)
+	for i, b := range bars {
+		for _, l := range b.book {
+			if l.Price < lo || l.Price > hi {
+				continue
+			}
+			c := &shares[i*h.Rows+int((l.Price-lo)/h.Step)]
+			*c += l.Qty
+			h.Most = max(h.Most, *c)
+		}
+	}
+	cells := make([]byte, len(shares))
+	for i, n := range shares {
+		cells[i] = heatScale[int(math.Round(math.Sqrt(float64(n)/float64(max(1, h.Most)))*63))]
+	}
+	h.Cells = string(cells)
+	return h
 }
 
 // Request is something the person at the screen asks for.

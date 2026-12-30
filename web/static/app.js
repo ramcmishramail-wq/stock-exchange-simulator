@@ -1,10 +1,11 @@
 import { connect } from "./connect.js";
-import { drawChart, barAt } from "./chart.js";
+import { drawChart, barAt, waitingAt } from "./chart.js";
 
 const $ = (id) => document.getElementById(id);
 const view = { bar: 30, count: 90 };
 let state; // the latest snapshot
 let hover = null; // pointer position over the chart
+let shown = false; // whether the first snapshot is on screen
 
 // --- Formatting -------------------------------------------------------------
 
@@ -83,7 +84,7 @@ function renderBook() {
   let text = "No spread: one side is empty";
   if (state.auction) {
     text = indicative.qty ? `Auction would trade ${whole(indicative.qty)} at ${price(indicative.price)}` : "No auction price yet";
-    if (state.scenario === "flash-crash-blind-halt") text = "The auction price is hidden";
+    if (state.blind) text = "The auction price is hidden";
   } else if (bids.length && asks.length) {
     text = `Spread ${price(asks[0].price - bids[0].price)}`;
   }
@@ -172,14 +173,16 @@ function renderHeader() {
 }
 
 function renderChart() {
-  drawChart($("chart"), state, { bar: view.bar, count: view.count, truth: $("truth").checked, hover });
-  const b = hover && barAt($("chart"), state, view, hover.x);
+  const y = drawChart($("chart"), state, { bar: view.bar, count: view.count, truth: $("truth").checked, heat: $("heat").checked, hover });
+  const b = hover && y && barAt($("chart"), state, view, hover.x);
   $("tip").hidden = !b;
   if (!b) return;
   const lines = [
     clock(b.t), `Open  ${price(b.o)}`, `High  ${price(b.h)}`, `Low   ${price(b.l)}`, `Close ${price(b.c)}`, `${whole(b.v)} shares`,
   ];
   if ($("truth").checked) lines.push(`True value ${price(b.x)}`);
+  const here = $("heat").checked && waitingAt(state, state.bars.indexOf(b), y.price(hover.y));
+  if (here) lines.push(`About ${whole(here.shares)} waiting`, here.step > 1 ? `at ${price(here.low)} to ${price(here.low + here.step - 1)}` : `at ${price(here.low)}`);
   $("tip").textContent = lines.join("\n");
   const right = hover.x < $("chart").clientWidth / 2;
   $("tip").style.left = right ? "auto" : "6px";
@@ -193,6 +196,11 @@ function render() {
   renderAccount();
   renderKinds();
   renderChart();
+  if (!shown) {
+    shown = true;
+    $("scenario").value = state.scenario;
+    $("seed").value = state.seed;
+  }
   if (!$("price").value) {
     $("price").value = price(state.last);
     $("stop").value = price(state.last);
@@ -238,7 +246,7 @@ $("bar").addEventListener("change", () => {
   view.bar = Number($("bar").value);
   market.setView({ ...view });
 });
-$("truth").addEventListener("change", () => state && renderChart());
+for (const id of ["truth", "heat"]) $(id).addEventListener("change", () => state && renderChart());
 $("reset").addEventListener("submit", async (event) => {
   event.preventDefault();
   const seed = Number($("seed").value);

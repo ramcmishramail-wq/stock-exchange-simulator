@@ -3,6 +3,7 @@ package sim
 import (
 	"math"
 	"math/rand/v2"
+	"slices"
 
 	"github.com/ramcmishramail-wq/stock-exchange-simulator/engine"
 	"github.com/ramcmishramail-wq/stock-exchange-simulator/journal"
@@ -19,11 +20,12 @@ const (
 	KindMomentum    Kind = "Momentum"
 	KindNoise       Kind = "Noise"
 	KindInstitution Kind = "Institution"
+	KindFast        Kind = "Fast trader"
 	KindSeller      Kind = "Distressed seller"
 )
 
 // Kinds lists every kind in display order.
-var Kinds = []Kind{KindYou, KindMaker, KindValue, KindMomentum, KindNoise, KindInstitution, KindSeller}
+var Kinds = []Kind{KindYou, KindMaker, KindValue, KindMomentum, KindNoise, KindInstitution, KindFast, KindSeller}
 
 // agent is a simulated trader. act is called once per step.
 type agent interface{ act(s *Sim) }
@@ -34,7 +36,8 @@ type Sim struct {
 	Venue  *venue.Venue
 
 	step   int64
-	rng    *rand.Rand
+	turns  *rand.Rand // decides who acts first in each step
+	world  *rand.Rand // moves the true value
 	agents []agent
 	kinds  map[int32]Kind
 
@@ -63,12 +66,13 @@ func New(cfg Config, j *journal.Writer) *Sim {
 	s := &Sim{
 		Config: cfg,
 		Venue:  venue.New(cfg.Venue(), j),
-		rng:    rand.New(rand.NewPCG(cfg.Seed, 0)),
+		turns:  rand.New(rand.NewPCG(cfg.Seed, 0)),
+		world:  rand.New(rand.NewPCG(cfg.Seed, 1)),
 		kinds:  make(map[int32]Kind),
 	}
 	// The share opens away from yesterday's close, so the opening auction has
 	// a price to find.
-	s.logValue = math.Log(StartPrice) + s.rng.NormFloat64()*0.005
+	s.logValue = math.Log(StartPrice) + s.world.NormFloat64()*0.005
 	s.market.mid, s.market.last, s.market.vol = StartPrice, StartPrice, 1
 	for i := range s.market.minute {
 		s.market.minute[i] = StartPrice
@@ -85,6 +89,7 @@ func New(cfg Config, j *journal.Writer) *Sim {
 	s.add(KindMomentum, cfg.Momentum, 4_000, newMomentum)
 	s.add(KindNoise, cfg.Noise, 3_000, newNoise)
 	s.add(KindInstitution, cfg.Institutions, 80_000, newInstitution)
+	s.add(KindFast, cfg.Fast, 10_000, newFast)
 	if cfg.CrashShares > 0 {
 		s.add(KindSeller, 1, cfg.CrashShares, newSeller)
 	}
@@ -92,13 +97,16 @@ func New(cfg Config, j *journal.Writer) *Sim {
 }
 
 // add creates n traders of a kind, each with its own account, position limit and
-// random numbers.
+// random numbers. The numbers depend only on the seed, the kind and the trader's
+// place in it, so two scenarios with the same seed share the traders they have in
+// common, as well as the news.
 func (s *Sim) add(kind Kind, n int, limit int64, build func(trader) agent) {
-	for range n {
+	kindNumber := uint64(slices.Index(Kinds, kind) + 1)
+	for i := range n {
 		id := int32(len(s.kinds)) + You
 		s.kinds[id] = kind
 		s.Venue.SetLimit(id, limit)
-		s.agents = append(s.agents, build(trader{id: id, rng: rand.New(rand.NewPCG(s.Config.Seed, uint64(id)))}))
+		s.agents = append(s.agents, build(trader{id: id, rng: rand.New(rand.NewPCG(s.Config.Seed, kindNumber<<32+uint64(i)))}))
 	}
 }
 
@@ -114,7 +122,7 @@ func (s *Sim) Step() bool {
 	if s.closed {
 		return false
 	}
-	s.rng.Shuffle(len(s.agents), func(i, j int) { s.agents[i], s.agents[j] = s.agents[j], s.agents[i] })
+	s.turns.Shuffle(len(s.agents), func(i, j int) { s.agents[i], s.agents[j] = s.agents[j], s.agents[i] })
 	for _, a := range s.agents {
 		a.act(s)
 	}
@@ -124,9 +132,9 @@ func (s *Sim) Step() bool {
 
 func (s *Sim) moveValue() {
 	c := s.Config
-	s.logValue += s.rng.NormFloat64() * c.ValueVolBps * 1e-4 / math.Sqrt(StepsPerSecond)
-	if s.rng.Float64() < c.NewsPerHour/(3600*StepsPerSecond) {
-		s.logValue += s.rng.NormFloat64() * c.NewsBps * 1e-4
+	s.logValue += s.world.NormFloat64() * c.ValueVolBps * 1e-4 / math.Sqrt(StepsPerSecond)
+	if s.world.Float64() < c.NewsPerHour/(3600*StepsPerSecond) {
+		s.logValue += s.world.NormFloat64() * c.NewsBps * 1e-4
 	}
 }
 

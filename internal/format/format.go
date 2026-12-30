@@ -13,3 +13,11 @@ func Thousands(n int64) string {
 	}
 	return fmt.Sprintf("%s,%03d", Thousands(n/1000), n%1000)
 }
+
+// Signed is Thousands with a plus sign in front of a gain, such as +12,500.
+func Signed(n int64) string {
+	if n > 0 {
+		return "+" + Thousands(n)
+	}
+	return Thousands(n)
+}

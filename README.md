@@ -19,7 +19,8 @@ go run ./cmd/exchange serve
 ```
 
 Open <http://127.0.0.1:8080>. You can place orders, release good or bad news, or press "Dump 200,000
-shares" to start a crash and watch the exchange halt trading.
+shares" to start a crash and watch the exchange halt trading. The blue glow behind the price shows
+where orders are waiting. In a crash you can see them disappear.
 
 ## What is inside
 
@@ -28,7 +29,7 @@ shares" to start a crash and watch the exchange halt trading.
   one processor core.
 - **Traders with different goals.** Market makers earn the spread, value traders know roughly what the
   share is worth, momentum traders follow the price, institutions work large orders, and noise traders
-  act at random.
+  act at random. You can add a very fast trader who hears all news first.
 - **Exact accounts.** Every profit is someone else's loss or a fee, so all accounts plus the exchange's
   fees must add up to exactly zero. The simulator checks that they do.
 - **A journal.** A whole trading day can be recorded, replayed and checked event by event.
@@ -39,25 +40,37 @@ It uses only Go's standard library, and the page uses no JavaScript packages.
 ## Do trading halts soften a crash?
 
 Many exchanges stop trading for a short time when a price falls too fast. To see what that does, a
-seller here dumps 200,000 shares twenty minutes into the day, once under each of three sets of rules.
-These are averages over 40 simulated days, ± one standard error:
+seller here dumps 200,000 shares early in the day, once under each of three sets of rules. These are
+averages over 40 simulated days, ± one standard error:
 
 | Rules | Worst trade, compared with the share's true value |
 |---|---:|
-| No halts | 9.50% below ± 0.30 |
-| Halts, and traders can see the price the auction is heading for | 2.63% below ± 0.05 |
-| Halts, but that price is hidden | 5.65% below ± 0.11 |
+| No halts | 9.41% below ± 0.33 |
+| Halts, and traders can see the price the auction is heading for | 2.78% below ± 0.08 |
+| Halts, but that price is hidden | 5.82% below ± 0.12 |
 
 ![The price during the same crash under each set of rules](docs/images/crash.svg)
 
 In this market halts made the crash much shallower, and more so when traders could see the auction
 price forming. They only help in a real rush, though: when the same shares were sold at half the
-speed, the worst trade was about 1.3% below the true value under all three sets of rules.
+speed, the worst trade was about 1.5% below the true value under all three sets of rules.
 
-These are simulated traders whose settings I tuned by hand, and the crash was sized to set off the
-halts. So this shows how the mechanism can work, not how much it would help in a real market.
-[The full results](docs/results.md) also cover what market makers change, who makes money, and where
-the simulated prices behave like real ones and where they do not.
+## Who pays for a very fast trader?
+
+Another experiment adds one trader who hears all news first and takes every price that is out of
+date. The price then follows the true value more closely, and its next move becomes harder to predict,
+as in real markets. But the fast trader's profit comes out of other people's pockets:
+
+![The change in everyone's profit when one fast trader joins](docs/images/speed.svg)
+
+Market makers lose almost everything they used to earn. Quoting wider prices won back at most 59% of
+it, and by then the gap between the buying and the selling price was 2.6 times as wide.
+
+[The full results](docs/results.md) also cover how strongly market makers should react to their
+customers, who makes money, and where the simulated prices behave like real ones and where they do not.
+
+All of this is about simulated traders whose settings I tuned by hand, and the crash was sized to set
+off the halts. So it shows how these mechanisms can work, not how much they matter in a real market.
 
 ## Commands
 
@@ -72,8 +85,8 @@ the simulated prices behave like real ones and where they do not.
 | `go run ./cmd/exchange bench` | Measures the speed of the matching engine |
 | `scripts/build-site.sh` | Builds a version that runs entirely in the visitor's browser, without a server |
 
-The setups are `normal`, `busy`, `thin`, `no-makers`, `flash-crash`, `flash-crash-no-halt` and
-`flash-crash-blind-halt`.
+The setups are `normal`, `busy`, `thin`, `no-makers`, `fast-trader`, `flash-crash`,
+`flash-crash-no-halt` and `flash-crash-blind-halt`.
 
 ## Use it in your own program
 

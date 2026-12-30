@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 300" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" role="img" aria-label="Market makers must react to their customers, but not too much">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="24.0" y="30.0" font-size="17" fill="#191919" text-anchor="start" font-weight="600">Market makers must react to their customers, but not too much</text>
+<text x="24.0" y="50.0" font-size="13" fill="#666666" text-anchor="start" font-weight="400">Profit per day of the four market makers together, by how strongly they react to trades. 40 days, ± one standard error.</text>
+<text x="24.0" y="86.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">No reaction</text>
+<path d="M409.8 72.0h-129.3q-4.0 0 -4.0 4.0v12.0q0 4.0 4.0 4.0h129.3z" fill="#ec4647"/>
+<line x1="260.0" x2="293.0" y1="82.0" y2="82.0" stroke="#191919" stroke-width="1.5"/>
+<text x="252.0" y="86.0" font-size="13" fill="#191919" text-anchor="end" font-weight="400">-13,550</text>
+<text x="24.0" y="122.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">Half as strong</text>
+<path d="M409.8 108.0h206.0q4.0 0 4.0 4.0v12.0q0 4.0 -4.0 4.0h-206.0z" fill="#257de0"/>
+<line x1="613.6" x2="626.0" y1="118.0" y2="118.0" stroke="#191919" stroke-width="1.5"/>
+<text x="634.0" y="122.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">21,352</text>
+<text x="24.0" y="158.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">Usual</text>
+<path d="M409.8 144.0h302.5q4.0 0 4.0 4.0v12.0q0 4.0 -4.0 4.0h-302.5z" fill="#257de0"/>
+<line x1="706.6" x2="726.0" y1="154.0" y2="154.0" stroke="#191919" stroke-width="1.5"/>
+<text x="734.0" y="158.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">31,160</text>
+<text x="24.0" y="194.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">2 times as strong</text>
+<path d="M409.8 180.0h331.3q4.0 0 4.0 4.0v12.0q0 4.0 -4.0 4.0h-331.3z" fill="#257de0"/>
+<line x1="734.2" x2="756.0" y1="190.0" y2="190.0" stroke="#191919" stroke-width="1.5"/>
+<text x="764.0" y="194.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">34,091</text>
+<text x="24.0" y="230.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">4 times as strong</text>
+<path d="M409.8 216.0h245.9q4.0 0 4.0 4.0v12.0q0 4.0 -4.0 4.0h-245.9z" fill="#257de0"/>
+<line x1="647.1" x2="672.3" y1="226.0" y2="226.0" stroke="#191919" stroke-width="1.5"/>
+<text x="680.3" y="230.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">25,407</text>
+<text x="24.0" y="266.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">8 times as strong</text>
+<path d="M409.8 252.0h60.5q4.0 0 4.0 4.0v12.0q0 4.0 -4.0 4.0h-60.5z" fill="#257de0"/>
+<line x1="459.8" x2="488.9" y1="262.0" y2="262.0" stroke="#191919" stroke-width="1.5"/>
+<text x="496.9" y="266.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">6,561</text>
+<line x1="409.8" x2="409.8" y1="66.0" y2="286.0" stroke="#666666"/>
+</svg>

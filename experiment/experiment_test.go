@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ramcmishramail-wq/stock-exchange-simulator/chart"
 	"github.com/ramcmishramail-wq/stock-exchange-simulator/sim"
 )
 
@@ -63,6 +64,42 @@ func TestVerdictOnlyClaimsWhatTheNumbersShow(t *testing.T) {
 	}
 }
 
+func TestLearningVerdict(t *testing.T) {
+	times := []float64{0, 1, 2}
+	hump := learningVerdict(times, []chart.Bar{{Value: -90, Err: 10}, {Value: 200, Err: 10}, {Value: 50, Err: 10}})
+	if hump != "Makers earned most when they reacted as strongly as usual. When they did not react at all, they lost money. With the strongest reaction they earned 75% less than that best result." {
+		t.Error(hump)
+	}
+	flat := learningVerdict(times, []chart.Bar{{Value: -9, Err: 10}, {Value: 20, Err: 10}, {Value: 21, Err: 10}})
+	if flat != "Makers earned most when they reacted 2 times as strongly as usual." {
+		t.Error(flat)
+	}
+}
+
+func TestPaymentVerdict(t *testing.T) {
+	rows := []chart.Bar{{Name: "Fast trader", Value: 100, Err: 1}, {Name: "Market maker", Value: -40, Err: 1}, {Name: "Value", Value: -90, Err: 1}, {Name: "Noise", Value: 30, Err: 1}}
+	if got := paymentVerdict(rows); !strings.HasPrefix(got, "Value traders pay the most") || !strings.Contains(got, "Noise traders lose less") {
+		t.Error(got)
+	}
+	rows[1].Value, rows[3].Value = -120, 2
+	if got := paymentVerdict(rows); !strings.HasPrefix(got, "Market makers pay the most") || strings.Contains(got, "Noise") {
+		t.Error(got)
+	}
+}
+
+func TestSpeedVerdict(t *testing.T) {
+	better := speedVerdict(Estimate{Mean: 0.2}, Estimate{Mean: 0.08}, Estimate{-0.12, 0.01}, Estimate{-3, 0.1})
+	for _, want := range []string{"from 0.20 to 0.08", "So most", "closer"} {
+		if !strings.Contains(better, want) {
+			t.Errorf("%q should mention %q", better, want)
+		}
+	}
+	unsure := speedVerdict(Estimate{Mean: 0.2}, Estimate{Mean: 0.19}, Estimate{-0.01, 0.01}, Estimate{-0.1, 0.1})
+	if unsure != "The fast trader made no clear difference to how predictable returns are." {
+		t.Error(unsure)
+	}
+}
+
 func TestReport(t *testing.T) {
 	if testing.Short() {
 		t.Skip("plays many sessions")
@@ -80,7 +117,7 @@ func TestReport(t *testing.T) {
 			t.Errorf("the report contains %s", bad)
 		}
 	}
-	for _, name := range []string{"crash.svg", "day.svg", "profit.svg"} {
+	for _, name := range []string{"crash.svg", "day.svg", "learning.svg", "profit.svg", "speed.svg"} {
 		if info, err := os.Stat(filepath.Join(dir, "images", name)); err != nil || info.Size() == 0 {
 			t.Errorf("%s is missing or empty", name)
 		}

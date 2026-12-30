@@ -28,9 +28,10 @@ The main fields of the answer:
 |---|---|
 | `time`, `last`, `volume` | Seconds elapsed, last trade price, shares traded |
 | `auction`, `halted`, `ends_in` | Whether an auction is running, whether a halt caused it, and the seconds left |
-| `indicative` | Price and size the running auction would trade now |
+| `indicative`, `blind` | Price and size the running auction would trade now, and whether they are kept secret |
 | `bids`, `asks` | The 12 best prices on each side, best first: `price`, `qty`, `orders`, and `yours` |
 | `bars` | Candles, oldest first: `t` time, `o` `h` `l` `c` prices, `v` volume, `x` true value |
+| `heat` | How many shares were waiting at each price at the end of each candle. [`live.Heat`](../live/live.go) explains the format |
 | `tape` | The latest trades, newest first |
 | `you` | Your `position`, average `entry`, `profit`, `fees`, position `limit` and working `orders` |
 | `kinds` | Position and profit of each type of trader |

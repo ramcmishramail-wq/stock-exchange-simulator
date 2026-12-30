@@ -1,10 +1,12 @@
 package experiment
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ramcmishramail-wq/stock-exchange-simulator/chart"
@@ -12,194 +14,450 @@ import (
 	"github.com/ramcmishramail-wq/stock-exchange-simulator/sim"
 )
 
+// report builds results.md section by section.
+type report struct {
+	strings.Builder
+	images   string
+	seeds    int
+	progress func(string)
+	runs     map[string][]sim.Metrics // whole days of each scenario
+}
+
+// Report runs every scenario and writes results.md and its charts to dir.
+func Report(dir string, seeds int, progress func(string)) error {
+	r := &report{images: filepath.Join(dir, "images"), seeds: seeds, progress: progress, runs: map[string][]sim.Metrics{}}
+	if err := os.MkdirAll(r.images, 0o755); err != nil {
+		return err
+	}
+	names, about := sim.Scenarios()
+	for _, name := range names {
+		ms, err := r.repeat(name, name, sim.DaySeconds, nil)
+		if err != nil {
+			return err
+		}
+		r.runs[name] = ms
+	}
+
+	r.p("# Results\n")
+	r.p("This page is written by `go run ./cmd/exchange report`. Do not edit it by hand.\n")
+	r.p("Each scenario was run for %d trading days of %.2f hours, with seeds 1 to %d. Numbers are averages over the days ± one standard error. One basis point (bp) is a hundredth of a percent.\n",
+		seeds, float64(sim.DaySeconds)/3600, seeds)
+	r.p("These are results about simulated traders, not about real markets. The traders' settings were tuned by hand until the `normal` scenario looked reasonable, and the crash was sized so that it sets off the halts. Treat the comparisons between scenarios as the finding, not the levels.\n")
+	r.p("| Scenario | What it is |\n|---|---|")
+	for i, name := range names {
+		r.p("| `%s` | %s |", name, about[i])
+	}
+	r.p("")
+	for _, section := range []func() error{r.crash, r.makers, r.profits, r.habits, r.fast} {
+		if err := section(); err != nil {
+			return err
+		}
+	}
+	return os.WriteFile(filepath.Join(dir, "results.md"), []byte(strings.TrimRight(r.String(), "\n")+"\n"), 0o644)
+}
+
+// p writes one line.
+func (r *report) p(layout string, args ...any) { fmt.Fprintf(r, layout+"\n", args...) }
+
+func (r *report) repeat(label, scenario string, seconds int, change func(*sim.Config)) ([]sim.Metrics, error) {
+	r.progress(label)
+	return Repeat(scenario, r.seeds, seconds, change)
+}
+
+func (r *report) image(name, svg, alt string) error {
+	r.p("![%s](images/%s)\n", alt, name)
+	return os.WriteFile(filepath.Join(r.images, name), []byte(svg), 0o644)
+}
+
+type row struct {
+	label string
+	days  []sim.Metrics
+}
+
 type column struct {
 	name   string
 	layout string
 	f      func(sim.Metrics) float64
 }
 
-var crashNames = map[string]string{
-	"flash-crash-no-halt":    "No halts",
-	"flash-crash":            "Halts, auction price visible",
-	"flash-crash-blind-halt": "Halts, auction price hidden",
+// table writes one row for each set of days and one column for each number.
+func (r *report) table(rows []row, cols []column) {
+	head, rule := "| |", "|---|"
+	for _, c := range cols {
+		head, rule = head+" "+c.name+" |", rule+"---:|"
+	}
+	r.p("%s\n%s", head, rule)
+	for _, row := range rows {
+		line := "| " + row.label + " |"
+		for _, c := range cols {
+			line += " " + show(c.layout, Average(row.days, c.f)) + " |"
+		}
+		r.p("%s", line)
+	}
+	r.p("")
 }
 
-var crashOrder = []string{"flash-crash-no-halt", "flash-crash", "flash-crash-blind-halt"}
+func show(layout string, e Estimate) string {
+	return fmt.Sprintf(layout+" ± "+layout, e.Mean, e.Err)
+}
 
-// Report runs every scenario and writes results.md and its charts to dir.
-func Report(dir string, seeds int, progress func(string)) error {
-	images := filepath.Join(dir, "images")
-	if err := os.MkdirAll(images, 0o755); err != nil {
-		return err
-	}
-	names, about := sim.Scenarios()
-	runs := map[string][]sim.Metrics{}
-	for _, name := range names {
-		progress(name)
-		ms, err := Repeat(name, seeds, sim.DaySeconds, nil)
-		if err != nil {
-			return err
-		}
-		runs[name] = ms
-	}
-
-	var b strings.Builder
-	p := func(layout string, args ...any) { fmt.Fprintf(&b, layout+"\n", args...) }
-	table := func(rows []string, label func(string) string, cols []column) {
-		head, rule := "| |", "|---|"
-		for _, c := range cols {
-			head, rule = head+" "+c.name+" |", rule+"---:|"
-		}
-		p("%s\n%s", head, rule)
-		for _, name := range rows {
-			line := "| " + label(name) + " |"
-			for _, c := range cols {
-				e := Average(runs[name], c.f)
-				line += fmt.Sprintf(" "+c.layout+" ± "+c.layout+" |", e.Mean, e.Err)
-			}
-			p("%s", line)
-		}
-		p("")
-	}
-	code := func(s string) string { return "`" + s + "`" }
-
-	p("# Results\n")
-	p("This page is written by `go run ./cmd/exchange report`. Do not edit it by hand.\n")
-	p("Each scenario was run for %d trading days of %.2f hours, with seeds 1 to %d. Numbers are averages over the days ± one standard error. One basis point (bp) is a hundredth of a percent.\n",
-		seeds, float64(sim.DaySeconds)/3600, seeds)
-	p("These are results about simulated traders, not about real markets. The traders' settings were tuned by hand until the `normal` scenario looked reasonable, and the crash was sized so that it sets off the halts. Treat the comparisons between scenarios as the finding, not the levels.\n")
-	p("| Scenario | What it is |\n|---|---|")
+// scenarios returns a row for each named scenario.
+func (r *report) scenarios(names ...string) []row {
+	rows := make([]row, len(names))
 	for i, name := range names {
-		p("| `%s` | %s |", name, about[i])
+		rows[i] = row{"`" + name + "`", r.runs[name]}
 	}
+	return rows
+}
 
-	// --- Crash -------------------------------------------------------------
-	p("\n## Do trading halts soften a crash?\n")
-	worst := func(m sim.Metrics) float64 { return m.WorstTrade }
-	seen := Difference(runs["flash-crash"], runs["flash-crash-no-halt"], worst)
-	blind := Difference(runs["flash-crash-blind-halt"], runs["flash-crash-no-halt"], worst)
-	p("%s\n", crashVerdict(seen, blind, Difference(runs["flash-crash"], runs["flash-crash-blind-halt"], worst)))
-	p("Twenty minutes in, a seller dumps 200,000 shares at market, 2,000 a second. With halts on, a trade more than 2%% from the recent average price stops trading for a minute, and an auction then finds a new price. In the last row the traders cannot see the price that auction is heading for, only the last trade.\n")
-	table(crashOrder, func(s string) string { return crashNames[s] }, []column{
+// Numbers that several tables show.
+var (
+	quoted    = column{"Quoted spread (bp)", "%.2f", func(m sim.Metrics) float64 { return m.QuotedSpread }}
+	effective = column{"Effective spread (bp)", "%.2f", func(m sim.Metrics) float64 { return m.EffectiveSpread }}
+	accuracy  = column{"Pricing error (bp)", "%.1f", func(m sim.Metrics) float64 { return m.PricingError }}
+	kurtosis  = column{"Excess kurtosis", "%.1f", func(m sim.Metrics) float64 { return m.ExcessKurtosis }}
+	returns   = column{"Return autocorrelation, lag 1", "%.2f", func(m sim.Metrics) float64 { return m.ReturnACF }}
+	worst     = func(m sim.Metrics) float64 { return m.WorstTrade }
+)
+
+// direction is the sign of an estimate that is more than three standard errors from
+// zero, and 0 for one that is not. The text only claims what has a direction.
+func direction(e Estimate) int {
+	switch {
+	case e.Mean < -3*e.Err:
+		return -1
+	case e.Mean > 3*e.Err:
+		return 1
+	}
+	return 0
+}
+
+// --- Halts -----------------------------------------------------------------
+
+var crashRules = []struct{ scenario, label string }{
+	{"flash-crash-no-halt", "No halts"},
+	{"flash-crash", "Halts, auction price visible"},
+	{"flash-crash-blind-halt", "Halts, auction price hidden"},
+}
+
+func (r *report) crash() error {
+	seen := Difference(r.runs["flash-crash"], r.runs["flash-crash-no-halt"], worst)
+	blind := Difference(r.runs["flash-crash-blind-halt"], r.runs["flash-crash-no-halt"], worst)
+	r.p("## Do trading halts soften a crash?\n")
+	r.p("**%s**\n", crashVerdict(seen, blind, Difference(r.runs["flash-crash"], r.runs["flash-crash-blind-halt"], worst)))
+	r.p("At a random moment from 20 to 30 minutes in, a seller dumps 200,000 shares at market, 2,000 a second. With halts on, a trade more than 2%% from the recent average price stops trading for a minute, and an auction then finds a new price. In the last row the traders cannot see the price that auction is heading for, only the last trade.\n")
+	var rows []row
+	for _, c := range crashRules {
+		rows = append(rows, row{c.label, r.runs[c.scenario]})
+	}
+	r.table(rows, []column{
 		{"Halts per day", "%.1f", func(m sim.Metrics) float64 { return float64(m.Halts) }},
 		{"Worst trade below true value (bp)", "%.0f", worst},
 		{"Seller's average discount (bp)", "%.0f", func(m sim.Metrics) float64 { return m.SellerCost }},
-		{"Typical pricing error, whole day (bp)", "%.1f", func(m sim.Metrics) float64 { return m.PricingError }},
+		{"Typical pricing error, whole day (bp)", "%.1f", accuracy.f},
 	})
-	p("Compared day by day with no halts, the worst trade changed by %+.0f ± %.0f bp with a visible auction price and %+.0f ± %.0f bp with a hidden one.\n",
+	r.p("Compared day by day with no halts, the worst trade changed by %+.0f ± %.0f bp with a visible auction price and %+.0f ± %.0f bp with a hidden one.\n",
 		seen.Mean, seen.Err, blind.Mean, blind.Err)
-	if err := crashChart(filepath.Join(images, "crash.svg")); err != nil {
+	svg, err := crashChart()
+	if err != nil {
 		return err
 	}
-	p("![The same crash under three sets of rules](images/crash.svg)\n")
-	p("Lines stop while trading is halted.\n")
-	p("### Does the answer depend on how fast the seller sells?\n")
-	p("The same 200,000 shares, sold at different speeds, over the first hour of %d days. The numbers are the worst trade below true value, in basis points.\n", seeds)
-	head, rule := "| Shares a second |", "|---:|"
-	for _, name := range crashOrder {
-		head, rule = head+" "+crashNames[name]+" |", rule+"---:|"
+	if err := r.image("crash.svg", svg, "The same crash under three sets of rules"); err != nil {
+		return err
 	}
-	p("%s\n%s", head, rule)
+	r.p("Lines stop while trading is halted.\n")
+
+	r.p("### Does the answer depend on how fast the seller sells?\n")
+	r.p("The same 200,000 shares, sold at different speeds, over the first hour of %d days. The numbers are the worst trade below true value, in basis points.\n", r.seeds)
+	head, rule := "| Shares a second |", "|---:|"
+	for _, c := range crashRules {
+		head, rule = head+" "+c.label+" |", rule+"---:|"
+	}
+	r.p("%s\n%s", head, rule)
 	for _, rate := range []int64{1000, 2000, 4000, 8000} {
-		progress(fmt.Sprintf("crash at %d shares a second", rate))
 		line := "| " + format.Thousands(rate) + " |"
-		for _, name := range crashOrder {
-			ms, err := Repeat(name, seeds, 3600, func(c *sim.Config) { c.CrashRate = rate })
+		for _, c := range crashRules {
+			ms, err := r.repeat(fmt.Sprintf("%s at %d shares a second", c.scenario, rate), c.scenario, 3600, func(c *sim.Config) { c.CrashRate = rate })
 			if err != nil {
 				return err
 			}
-			e := Average(ms, worst)
-			line += fmt.Sprintf(" %.0f ± %.0f |", e.Mean, e.Err)
+			line += " " + show("%.0f", Average(ms, worst)) + " |"
 		}
-		p("%s", line)
+		r.p("%s", line)
 	}
-	p("")
+	r.p("")
+	return nil
+}
 
-	// --- Market quality ----------------------------------------------------
-	calm := []string{"normal", "busy", "thin", "no-makers"}
-	p("## What market makers change\n")
-	p("What a taker pays, the effective spread, splits in two: the realised spread is what the other side keeps after 30 seconds, and price impact is how far the price then moves against them.\n")
-	table(calm, code, []column{
-		{"Quoted spread (bp)", "%.2f", func(m sim.Metrics) float64 { return m.QuotedSpread }},
-		{"Effective spread (bp)", "%.2f", func(m sim.Metrics) float64 { return m.EffectiveSpread }},
+// crashVerdict states the finding in words. seen and blind compare each kind of
+// halt with no halts, and gain compares the two kinds of halt.
+func crashVerdict(seen, blind, gain Estimate) string {
+	effect := map[int]string{-1: "made the crash shallower", 0: "made no clear difference", 1: "made the crash deeper"}
+	if direction(seen) < 0 && direction(blind) < 0 {
+		text := "In this market, halts made the crash shallower."
+		if direction(gain) < 0 {
+			text += " They worked better when traders could watch the auction price form."
+		}
+		return text
+	}
+	return "In this market, halts " + effect[direction(seen)] + " when traders could watch the auction price form, and " + effect[direction(blind)] + " when they could not."
+}
+
+// --- Market makers -----------------------------------------------------------
+
+var calm = []string{"normal", "busy", "thin", "no-makers"}
+
+func (r *report) makers() error {
+	r.p("## What market makers change\n")
+	r.p("What a taker pays, the effective spread, splits in two: the realised spread is what the other side keeps after 30 seconds, and price impact is how far the price then moves against them.\n")
+	r.table(r.scenarios(calm...), []column{
+		quoted, effective,
 		{"Realised spread (bp)", "%.2f", func(m sim.Metrics) float64 { return m.RealisedSpread }},
 		{"Price impact (bp)", "%.2f", func(m sim.Metrics) float64 { return m.PriceImpact }},
-		{"Pricing error (bp)", "%.1f", func(m sim.Metrics) float64 { return m.PricingError }},
+		accuracy,
 	})
 
-	// --- Profit ------------------------------------------------------------
-	p("## Who makes money\n")
-	p("Trading is zero-sum: every trader's profit plus the exchange's fees adds up to exactly zero, and the simulator checks this after each run.\n")
-	if err := profitChart(filepath.Join(images, "profit.svg"), runs["normal"], seeds); err != nil {
+	r.p("### Should they listen to their customers?\n")
+	times := []float64{0, 0.5, 1, 2, 4, 8}
+	var rows []row
+	bars := chart.Bars{
+		Title:    "Market makers must react to their customers, but not too much",
+		Subtitle: fmt.Sprintf("Profit per day of the four market makers together, by how strongly they react to trades. %d days, ± one standard error.", r.seeds),
+		Label:    func(v float64) string { return format.Thousands(int64(math.Round(v))) },
+	}
+	for _, x := range times {
+		label, days := strengthName(x), r.runs["normal"]
+		if x != 1 {
+			var err error
+			days, err = r.repeat(fmt.Sprintf("market makers who react %g times as strongly", x), "normal", sim.DaySeconds, func(c *sim.Config) { c.MakerLearning = x })
+			if err != nil {
+				return err
+			}
+		}
+		rows = append(rows, row{label, days})
+		e := Average(days, Profit(sim.KindMaker))
+		bars.Rows = append(bars.Rows, chart.Bar{Name: label, Value: e.Mean, Err: e.Err})
+	}
+	r.p("Some customers know more than a market maker does. So whenever someone buys, the makers raise their prices a little in case the buyer knows something, and whenever someone sells they lower them. Here the makers in the `normal` scenario react more or less strongly than usual.\n")
+	r.p("**%s**\n", learningVerdict(times, bars.Rows))
+	if err := r.image("learning.svg", bars.SVG(), bars.Title); err != nil {
 		return err
 	}
-	p("![Average profit per day by type of trader](images/profit.svg)\n")
-	cols := []column{}
-	for _, k := range []sim.Kind{sim.KindMaker, sim.KindValue, sim.KindMomentum, sim.KindNoise, sim.KindInstitution} {
+	r.table(rows, []column{{"Makers' profit per day", "%.0f", Profit(sim.KindMaker)}, quoted, accuracy, kurtosis})
+	r.p("Makers who overreact move the price at every trade, whoever made it. The rising kurtosis shows the result: calm most of the time, with sudden jumps.\n")
+	return nil
+}
+
+func strengthName(times float64) string {
+	switch times {
+	case 0:
+		return "No reaction"
+	case 0.5:
+		return "Half as strong"
+	case 1:
+		return "Usual"
+	}
+	return fmt.Sprintf("%g times as strong", times)
+}
+
+// learningVerdict says how strong a reaction paid best. profit has one entry for
+// each strength, weakest first.
+func learningVerdict(times []float64, profit []chart.Bar) string {
+	best := 0
+	for i, b := range profit {
+		if b.Value > profit[best].Value {
+			best = i
+		}
+	}
+	how := "as strongly as usual"
+	switch x := times[best]; {
+	case x == 0:
+		how = "not at all"
+	case x == 0.5:
+		how = "half as strongly as usual"
+	case x != 1:
+		how = fmt.Sprintf("%g times as strongly as usual", x)
+	}
+	text := "Makers earned most when they reacted " + how + "."
+	first, last := profit[0], profit[len(profit)-1]
+	if direction(Estimate{first.Value, first.Err}) < 0 {
+		text += " When they did not react at all, they lost money."
+	}
+	if gap := (Estimate{last.Value - profit[best].Value, math.Hypot(last.Err, profit[best].Err)}); direction(gap) < 0 {
+		text += fmt.Sprintf(" With the strongest reaction they earned %.0f%% less than that best result.", -100*gap.Mean/profit[best].Value)
+	}
+	return text
+}
+
+// --- Profit ------------------------------------------------------------------
+
+func (r *report) profits() error {
+	r.p("## Who makes money\n")
+	r.p("Trading is zero-sum: every trader's profit plus the exchange's fees adds up to exactly zero, and the simulator checks this after each run.\n")
+	bars := chart.Bars{
+		Title:    "Average profit per day by type of trader",
+		Subtitle: fmt.Sprintf("Normal scenario, %d days. The line across each bar is ± one standard error.", r.seeds),
+		Label:    func(v float64) string { return format.Thousands(int64(math.Round(v))) },
+	}
+	add := func(name string, f func(sim.Metrics) float64) {
+		e := Average(r.runs["normal"], f)
+		bars.Rows = append(bars.Rows, chart.Bar{Name: name, Value: e.Mean, Err: e.Err})
+	}
+	var cols []column
+	for _, k := range regulars {
+		add(string(k), Profit(k))
 		cols = append(cols, column{string(k), "%.0f", Profit(k)})
 	}
-	table(calm, code, cols)
+	add("The exchange (fees)", fees)
+	if err := r.image("profit.svg", bars.SVG(), bars.Title); err != nil {
+		return err
+	}
+	r.table(r.scenarios(calm...), cols)
+	return nil
+}
 
-	// --- Stylised facts ----------------------------------------------------
-	p("## Does it look like a real market?\n")
-	p("Real share prices have some well-known habits. Returns here are over ten seconds.\n")
-	table(calm, code, []column{
-		{"Volatility per day (%)", "%.2f", func(m sim.Metrics) float64 { return m.DailyVol * 100 }},
-		{"Excess kurtosis", "%.1f", func(m sim.Metrics) float64 { return m.ExcessKurtosis }},
-		{"Return autocorrelation, lag 1", "%.2f", func(m sim.Metrics) float64 { return m.ReturnACF }},
+var regulars = []sim.Kind{sim.KindMaker, sim.KindValue, sim.KindMomentum, sim.KindNoise, sim.KindInstitution}
+
+func fees(m sim.Metrics) float64 { return m.VenueIncome }
+
+// --- Realism -----------------------------------------------------------------
+
+func (r *report) habits() error {
+	r.p("## Does it look like a real market?\n")
+	r.p("Real share prices have some well-known habits. Returns here are over ten seconds.\n")
+	r.table(r.scenarios(calm...), []column{
+		volatility, kurtosis, returns,
 		{"Autocorrelation of return size, lags 1 to 10", "%.2f", func(m sim.Metrics) float64 { return m.AbsReturnACF }},
 		{"Autocorrelation of trade direction, lags 1 to 10", "%.2f", func(m sim.Metrics) float64 { return m.SignACF }},
 	})
-	p("Three habits show up: large moves are more common than a bell curve allows (excess kurtosis above 0), quiet and busy spells cluster, and buys tend to follow buys. One does not: returns should be close to unpredictable, but here a move tends to continue for some seconds, probably because the value traders need time to act on news and nobody in the simulation is fast enough to compete that away.\n")
-	if err := dayChart(filepath.Join(images, "day.svg")); err != nil {
+	r.p("Three habits show up: large moves are more common than a bell curve allows (excess kurtosis above 0), quiet and busy spells cluster, and buys tend to follow buys. One does not: returns should be close to unpredictable, but here a move tends to continue for some seconds. The next section looks for the reason.\n")
+	svg, err := dayChart()
+	if err != nil {
 		return err
 	}
-	p("![Price and true value over one day](images/day.svg)")
-	return os.WriteFile(filepath.Join(dir, "results.md"), []byte(b.String()), 0o644)
+	return r.image("day.svg", svg, "Price and true value over one day")
 }
 
-// crashVerdict states the finding in words, but only as strongly as the numbers
-// allow: a difference counts if it is more than three standard errors from zero.
-// seen and blind compare each kind of halt with no halts, and gain compares the
-// two kinds of halt.
-func crashVerdict(seen, blind, gain Estimate) string {
-	sign := func(e Estimate) int {
-		switch {
-		case e.Mean < -3*e.Err:
-			return -1
-		case e.Mean > 3*e.Err:
-			return 1
-		}
-		return 0
+var volatility = column{"Volatility per day (%)", "%.2f", func(m sim.Metrics) float64 { return m.DailyVol * 100 }}
+
+// --- Speed ---------------------------------------------------------------------
+
+func (r *report) fast() error {
+	without, with := r.runs["normal"], r.runs["fast-trader"]
+	r.p("## What one fast trader changes\n")
+	r.p("Perhaps a move continues because news takes time to reach the price: the value traders look only every ten seconds or so, and each has just a rough estimate. To test that, the `fast-trader` scenario adds one trader who learns the true value the moment it changes, as a firm might that watches a related market over a quick connection. It takes every price that is out of date by more than about two basis points.\n")
+	r.p("**%s**\n", speedVerdict(Average(without, returns.f), Average(with, returns.f), Difference(with, without, returns.f), Difference(with, without, accuracy.f)))
+	r.table([]row{{"Without", without}, {"With one fast trader", with}}, []column{returns, accuracy, volatility, quoted, effective})
+
+	r.p("### Who pays for it?\n")
+	bars := chart.Bars{
+		Title:    "What one fast trader gives to and takes from everyone else",
+		Subtitle: fmt.Sprintf("Change in profit per day when it joins the normal market, comparing the same %d days. ± one standard error.", r.seeds),
+		Label:    func(v float64) string { return format.Signed(int64(math.Round(v))) },
 	}
-	effect := map[int]string{-1: "made the crash shallower", 0: "made no clear difference", 1: "made the crash deeper"}
-	text := "In this market, halts " + effect[sign(seen)] + " when traders could watch the auction price form, and " + effect[sign(blind)] + " when they could not."
-	if sign(seen) < 0 && sign(blind) < 0 {
-		text = "In this market, halts made the crash shallower."
-		if sign(gain) < 0 {
-			text += " They worked better when traders could watch the auction price form."
+	add := func(name string, f func(sim.Metrics) float64) {
+		e := Difference(with, without, f)
+		bars.Rows = append(bars.Rows, chart.Bar{Name: name, Value: e.Mean, Err: e.Err})
+	}
+	for _, k := range append([]sim.Kind{sim.KindFast}, regulars...) {
+		add(string(k), Profit(k))
+	}
+	add("The exchange (fees)", fees)
+	if err := r.image("speed.svg", bars.SVG(), bars.Title); err != nil {
+		return err
+	}
+	r.p("**%s**\n", paymentVerdict(bars.Rows))
+	line, head, rule := "| Change in profit per day |", "| |", "|---|"
+	for _, b := range bars.Rows {
+		head, rule = head+" "+b.Name+" |", rule+"---:|"
+		line += " " + show("%.0f", Estimate{b.Value, b.Err}) + " |"
+	}
+	r.p("%s\n%s\n%s\n", head, rule, line)
+
+	r.p("### Can market makers win it back by quoting wider?\n")
+	rows := []row{{"No fast trader, usual quotes", without}, {"Fast trader, usual quotes", with}}
+	for _, x := range []float64{2, 3, 4} {
+		label := fmt.Sprintf("Fast trader, quotes %g times as wide", x)
+		days, err := r.repeat(fmt.Sprintf("fast trader against quotes %g times as wide", x), "fast-trader", sim.DaySeconds, func(c *sim.Config) { c.MakerWidth = x })
+		if err != nil {
+			return err
+		}
+		rows = append(rows, row{label, days})
+	}
+	best := rows[1]
+	for _, row := range rows[2:] {
+		if Average(row.days, Profit(sim.KindMaker)).Mean > Average(best.days, Profit(sim.KindMaker)).Mean {
+			best = row
 		}
 	}
-	return "**" + text + "**"
+	lost := Difference(without, with, Profit(sim.KindMaker)).Mean
+	regained := Difference(best.days, with, Profit(sim.KindMaker)).Mean
+	r.p("**The best they could do was to win back %.0f%% of what they had lost, and the quoted spread rose from %.2f to %.2f bp.**\n",
+		100*regained/lost, Average(with, quoted.f).Mean, Average(best.days, quoted.f).Mean)
+	r.table(rows, []column{{"Makers' profit per day", "%.0f", Profit(sim.KindMaker)}, quoted, effective, {"Noise traders' profit per day", "%.0f", Profit(sim.KindNoise)}})
+	return nil
 }
+
+// paymentVerdict names who lost most when the fast trader joined, and says so if
+// the noise traders did better. changes has one entry for each kind of trader.
+func paymentVerdict(changes []chart.Bar) string {
+	loser := slices.MinFunc(changes, func(a, b chart.Bar) int { return cmp.Compare(a.Value, b.Value) })
+	text := loser.Name + " traders pay the most."
+	switch loser.Name {
+	case string(sim.KindValue):
+		text = "Value traders pay the most: they live off the same news, but the fast trader gets to the out-of-date prices first."
+	case string(sim.KindMaker):
+		text = "Market makers pay the most: it is their out-of-date prices that the fast trader takes."
+	}
+	for _, c := range changes {
+		if c.Name == string(sim.KindNoise) && direction(Estimate{c.Value, c.Err}) > 0 {
+			text += " Noise traders lose less than before, because the price they get is closer to the true value."
+		}
+	}
+	return text
+}
+
+// speedVerdict says what the fast trader did to the price. acf and accuracy are
+// the changes in the return autocorrelation and in the pricing error.
+func speedVerdict(before, after, acf, accuracy Estimate) string {
+	text := "The fast trader made no clear difference to how predictable returns are."
+	if direction(acf) < 0 {
+		text = fmt.Sprintf("With a fast trader, returns became harder to predict: their autocorrelation fell from %.2f to %.2f.", before.Mean, after.Mean)
+		if after.Mean < before.Mean/2 {
+			text += " So most of the predictable part was news that had not reached the price yet."
+		}
+	} else if direction(acf) > 0 {
+		text = "With a fast trader, returns became easier to predict."
+	}
+	switch direction(accuracy) {
+	case -1:
+		text += " The price also stayed closer to the true value."
+	case 1:
+		text += " The price strayed further from the true value."
+	}
+	return text
+}
+
+// --- Charts --------------------------------------------------------------------
 
 func clock(x float64) string { return fmt.Sprintf("%d:%02d", int(x)/60, int(x)%60) }
 
-func crashChart(path string) error {
-	const from, to = 19 * 60, 26 * 60
+func crashChart() (string, error) {
 	l := chart.Lines{
 		Title: "The same crash under three sets of rules", Subtitle: "Last trade price, seed 1. Minutes and seconds since the session began.",
-		X0: from, DX: 1, XTick: 60, XLabel: clock,
+		DX: 1, XTick: 60, XLabel: clock,
 	}
-	for _, name := range crashOrder {
-		cfg, err := sim.NewConfig(name, 1)
+	for _, c := range crashRules {
+		cfg, err := sim.NewConfig(c.scenario, 1)
 		if err != nil {
-			return err
+			return "", err
 		}
+		from, to := cfg.CrashAt-40, cfg.CrashAt+320
+		l.X0 = float64(from)
 		cfg.Seconds = to + cfg.CloseAuction + 1
 		s, err := Run(cfg, nil)
 		if err != nil {
-			return err
+			return "", err
 		}
 		ys := make([]float64, 0, to-from)
 		for i := from; i < to; i++ {
@@ -209,46 +467,29 @@ func crashChart(path string) error {
 			}
 			ys = append(ys, y)
 		}
-		l.Series = append(l.Series, chart.Series{Name: crashNames[name], Y: ys})
+		l.Series = append(l.Series, chart.Series{Name: c.label, Y: ys})
 	}
-	return os.WriteFile(path, []byte(l.SVG()), 0o644)
+	return l.SVG(), nil
 }
 
-func dayChart(path string) error {
+func dayChart() (string, error) {
 	cfg, err := sim.NewConfig("normal", 1)
 	if err != nil {
-		return err
+		return "", err
 	}
 	cfg.Seconds = sim.DaySeconds
 	s, err := Run(cfg, nil)
 	if err != nil {
-		return err
+		return "", err
 	}
 	var price, value []float64
 	for i := cfg.OpenAuction; i < len(s.Recorder.Mids)-cfg.CloseAuction; i += 60 {
 		price = append(price, s.Recorder.Mids[i]/100)
 		value = append(value, s.Recorder.Values[i]/100)
 	}
-	l := chart.Lines{
+	return chart.Lines{
 		Title: "The price follows a value that only some traders can estimate", Subtitle: "One reading a minute, normal scenario, seed 1. Hours since the session began.",
 		X0: float64(cfg.OpenAuction) / 60, DX: 1, XTick: 60, XLabel: clock,
 		Series: []chart.Series{{Name: "Market price", Y: price}, {Name: "True value", Y: value}},
-	}
-	return os.WriteFile(path, []byte(l.SVG()), 0o644)
-}
-
-func profitChart(path string, ms []sim.Metrics, seeds int) error {
-	b := chart.Bars{
-		Title: "Average profit per day by type of trader", Subtitle: fmt.Sprintf("Normal scenario, %d days. The line across each bar is ± one standard error.", seeds),
-		Label: func(v float64) string { return format.Thousands(int64(math.Round(v))) },
-	}
-	for _, k := range ms[0].Kinds {
-		if k.Kind != sim.KindYou {
-			e := Average(ms, Profit(k.Kind))
-			b.Rows = append(b.Rows, chart.Bar{Name: string(k.Kind), Value: e.Mean, Err: e.Err})
-		}
-	}
-	fees := Average(ms, func(m sim.Metrics) float64 { return m.VenueIncome })
-	b.Rows = append(b.Rows, chart.Bar{Name: "The exchange (fees)", Value: fees.Mean, Err: fees.Err})
-	return os.WriteFile(path, []byte(b.SVG()), 0o644)
+	}.SVG(), nil
 }

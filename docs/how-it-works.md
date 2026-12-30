@@ -90,8 +90,8 @@ processor, but not always across different kinds.
 ## The simulated traders
 
 Time moves in steps of a tenth of a second. In each step the traders act one after another in a random
-order. The share has a true value that wanders and sometimes jumps on news. Only the value traders can
-estimate it.
+order. The share has a true value that wanders and sometimes jumps on news. The value traders have a
+rough idea of it, the fast trader knows it, and nobody else does.
 
 | Trader | Count | What it does |
 |---|---:|---|
@@ -100,6 +100,11 @@ estimate it.
 | Momentum | 16 | Follows the difference between a fast and a slow average of the price, with a stop order for protection |
 | Noise | 60 | Buys and sells at random |
 | Institution | 3 | Works large orders over 5 to 20 minutes with icebergs, and crosses the spread when it falls behind schedule |
+| Fast trader | 1, only in `fast-trader` | Learns the true value the moment it changes, takes every price that is out of date, and lets go of its position at the best price |
+
+The news and every trader have their own random numbers, which depend only on the seed. So two
+scenarios with the same seed have the same news and the same traders, apart from what the scenario
+changes, and can be compared day by day.
 
 To add your own, write a type with an `act(s *Sim)` method in `sim/traders.go` and add it in `sim.New`.
 To trade from outside the program, use the [HTTP API](api.md).
@@ -107,6 +112,7 @@ To trade from outside the program, use the [HTTP API](api.md).
 ## What it leaves out
 
 - There is one share and one exchange, so nothing competes on price elsewhere.
-- Every trader sees the market at the same speed. Real firms race each other by microseconds.
+- Time moves in tenths of a second, and the fast trader has no rivals. Real firms race each other by
+  microseconds.
 - Traders do not learn or change their strategy, and no one goes bankrupt.
 - The settings were tuned by hand to look plausible. They were not fitted to data from a real market.

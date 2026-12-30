@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 336" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" role="img" aria-label="What one fast trader gives to and takes from everyone else">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="24.0" y="30.0" font-size="17" fill="#191919" text-anchor="start" font-weight="600">What one fast trader gives to and takes from everyone else</text>
+<text x="24.0" y="50.0" font-size="13" fill="#666666" text-anchor="start" font-weight="400">Change in profit per day when it joins the normal market, comparing the same 40 days. ± one standard error.</text>
+<text x="24.0" y="86.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">Fast trader</text>
+<path d="M532.9 72.0h212.7q4.0 0 4.0 4.0v12.0q0 4.0 -4.0 4.0h-212.7z" fill="#257de0"/>
+<line x1="743.1" x2="756.0" y1="82.0" y2="82.0" stroke="#191919" stroke-width="1.5"/>
+<text x="764.0" y="86.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">+75,445</text>
+<text x="24.0" y="122.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">Market maker</text>
+<path d="M532.9 108.0h-80.4q-4.0 0 -4.0 4.0v12.0q0 4.0 4.0 4.0h80.4z" fill="#ec4647"/>
+<line x1="444.8" x2="452.1" y1="118.0" y2="118.0" stroke="#191919" stroke-width="1.5"/>
+<text x="436.8" y="122.0" font-size="13" fill="#191919" text-anchor="end" font-weight="400">-29,387</text>
+<text x="24.0" y="158.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">Value</text>
+<path d="M532.9 144.0h-250.5q-4.0 0 -4.0 4.0v12.0q0 4.0 4.0 4.0h250.5z" fill="#ec4647"/>
+<line x1="260.0" x2="296.6" y1="154.0" y2="154.0" stroke="#191919" stroke-width="1.5"/>
+<text x="252.0" y="158.0" font-size="13" fill="#191919" text-anchor="end" font-weight="400">-88,621</text>
+<text x="24.0" y="194.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">Momentum</text>
+<path d="M532.9 180.0h-6.2q-4.0 0 -4.0 4.0v12.0q0 4.0 4.0 4.0h6.2z" fill="#ec4647"/>
+<line x1="521.4" x2="524.0" y1="190.0" y2="190.0" stroke="#191919" stroke-width="1.5"/>
+<text x="513.4" y="194.0" font-size="13" fill="#191919" text-anchor="end" font-weight="400">-3,534</text>
+<text x="24.0" y="230.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">Noise</text>
+<path d="M532.9 216.0h73.9q4.0 0 4.0 4.0v12.0q0 4.0 -4.0 4.0h-73.9z" fill="#257de0"/>
+<line x1="607.6" x2="614.0" y1="226.0" y2="226.0" stroke="#191919" stroke-width="1.5"/>
+<text x="622.0" y="230.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">+27,137</text>
+<text x="24.0" y="266.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">Institution</text>
+<path d="M532.9 252.0h43.7q4.0 0 4.0 4.0v12.0q0 4.0 -4.0 4.0h-43.7z" fill="#257de0"/>
+<line x1="562.2" x2="598.9" y1="262.0" y2="262.0" stroke="#191919" stroke-width="1.5"/>
+<text x="606.9" y="266.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">+16,609</text>
+<text x="24.0" y="302.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">The exchange (fees)</text>
+<path d="M532.9 288.0h2.8q4.0 0 4.0 4.0v12.0q0 4.0 -4.0 4.0h-2.8z" fill="#257de0"/>
+<line x1="539.4" x2="539.8" y1="298.0" y2="298.0" stroke="#191919" stroke-width="1.5"/>
+<text x="547.8" y="302.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">+2,351</text>
+<line x1="532.9" x2="532.9" y1="66.0" y2="322.0" stroke="#666666"/>
+</svg>

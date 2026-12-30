@@ -3,6 +3,7 @@ package sim
 import (
 	"bytes"
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/ramcmishramail-wq/stock-exchange-simulator/engine"
@@ -163,6 +164,49 @@ func TestNewsReachesThePrice(t *testing.T) {
 	}
 	if down := run(-100) / calm; down < 0.987 || down > 0.993 {
 		t.Errorf("news worth -1%% moved the price by %.2f%%", (down-1)*100)
+	}
+}
+
+func TestFastTraderMakesPricesMoreAccurate(t *testing.T) {
+	const seeds = 3
+	var slow, fast Metrics
+	for seed := range uint64(seeds) {
+		_, a := play(t, config(t, "normal", seed+1, 2*hour))
+		_, b := play(t, config(t, "fast-trader", seed+1, 2*hour))
+		slow.PricingError += a.PricingError
+		slow.ReturnACF += a.ReturnACF
+		fast.PricingError += b.PricingError
+		fast.ReturnACF += b.ReturnACF
+		for _, k := range b.Kinds {
+			if k.Kind == KindFast && (k.Traders != 1 || k.Profit <= 0) {
+				t.Errorf("seed %d: %d fast traders earned %.0f", seed+1, k.Traders, k.Profit)
+			}
+		}
+	}
+	if fast.PricingError > 0.85*slow.PricingError {
+		t.Errorf("the pricing error was %.1f bp with a fast trader and %.1f without", fast.PricingError/seeds, slow.PricingError/seeds)
+	}
+	if fast.ReturnACF > 0.7*slow.ReturnACF {
+		t.Errorf("the return autocorrelation was %.2f with a fast trader and %.2f without", fast.ReturnACF/seeds, slow.ReturnACF/seeds)
+	}
+}
+
+// Comparing two scenarios day by day only makes sense if the same seed gives them
+// the same news.
+func TestScenariosShareTheNews(t *testing.T) {
+	values := func(name string) []float64 {
+		s := New(config(t, name, 7, hour), nil)
+		r := Record(s)
+		for s.Step() {
+			r.Sample()
+		}
+		return r.Values
+	}
+	want := values("normal")
+	for _, name := range []string{"no-makers", "fast-trader", "flash-crash"} {
+		if !slices.Equal(values(name), want) {
+			t.Errorf("%s has its own news", name)
+		}
 	}
 }
 

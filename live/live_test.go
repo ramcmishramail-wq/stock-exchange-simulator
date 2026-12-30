@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"math"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -147,7 +148,7 @@ func TestBars(t *testing.T) {
 			s = Bar{Time: k, Open: b.Open, High: b.High, Low: b.Low}
 		}
 		s.High, s.Low, s.Close, s.Volume = max(s.High, b.High), min(s.Low, b.Low), b.Close, s.Volume+b.Volume
-		s.Value = b.Value
+		s.Value, s.book = b.Value, b.book
 		sums[k] = s
 	}
 	for i, b := range long {
@@ -157,13 +158,60 @@ func TestBars(t *testing.T) {
 		if b.Low > min(b.Open, b.Close) || b.High < max(b.Open, b.Close) || b.Value == 0 {
 			t.Fatalf("impossible bar %+v", b)
 		}
-		if i > 0 && b != sums[b.Time] {
+		if i > 0 && !reflect.DeepEqual(b, sums[b.Time]) {
 			t.Fatalf("bar %+v does not match its parts %+v", b, sums[b.Time])
 		}
 	}
 	// Quiet or not, a session longer than the history stays within its cap.
 	if len(m.bars) > maxBars {
 		t.Fatalf("%d bars kept", len(m.bars))
+	}
+}
+
+func TestHeatShowsWaitingOrders(t *testing.T) {
+	m := open(t, "normal")
+	at := m.Snapshot(30, 60).Last - 12
+	// shares reads the cell for that price in the newest bar.
+	shares := func() float64 {
+		s := m.Snapshot(30, 60)
+		h := s.Heat
+		if len(h.Cells) != len(s.Bars)*h.Rows || h.Rows > heatRows+1 {
+			t.Fatalf("%d cells for %d bars and %d rows", len(h.Cells), len(s.Bars), h.Rows)
+		}
+		for _, b := range s.Bars {
+			if b.Low < h.Low || b.High >= h.Low+h.Step*int64(h.Rows) {
+				t.Fatalf("bar from %d to %d is outside a map that starts at %d", b.Low, b.High, h.Low)
+			}
+		}
+		row := int((at - h.Low) / h.Step)
+		level := float64(strings.IndexByte(heatScale, h.Cells[(len(s.Bars)-1)*h.Rows+row])) / 63
+		return level * level * float64(h.Most)
+	}
+	m.must(t, Request{Op: "speed", Speed: 1})
+	before := shares()
+	m.must(t, order("buy", "limit", 9000, at))
+	m.Advance(1)
+	if got := shares(); got < before+7500 {
+		t.Errorf("9,000 more shares are waiting, but the map went from %.0f to %.0f", before, got)
+	}
+	m.must(t, Request{Op: "cancel-all"})
+	m.Advance(1)
+	if got := shares(); got > before+1500 {
+		t.Errorf("the order is gone, but the map still shows %.0f instead of %.0f", got, before)
+	}
+}
+
+func TestHiddenAuctionPrice(t *testing.T) {
+	for scenario, blind := range map[string]bool{"flash-crash": false, "flash-crash-blind-halt": true} {
+		m := open(t, scenario)
+		m.must(t, Request{Op: "speed", Speed: 10})
+		for !m.Snapshot(30, 1).Halted {
+			m.Advance(0.1)
+		}
+		m.Advance(1)
+		if s := m.Snapshot(30, 1); s.Blind != blind || (s.Indicative.Qty == 0) != blind {
+			t.Errorf("%s: blind %v, auction price %+v", scenario, s.Blind, s.Indicative)
+		}
 	}
 }
 
