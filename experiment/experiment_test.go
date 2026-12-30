@@ -64,6 +64,28 @@ func TestVerdictOnlyClaimsWhatTheNumbersShow(t *testing.T) {
 	}
 }
 
+func TestStayVerdict(t *testing.T) {
+	days := func(worst ...float64) (out []sim.Metrics) {
+		for _, w := range worst {
+			out = append(out, sim.Metrics{WorstTrade: w})
+		}
+		return out
+	}
+	none, deep := days(400, 401, 402), days(900, 901, 902)
+	better, same, worse := days(200, 202, 201), days(405, 396, 402), days(500, 502, 501)
+	got := stayVerdict([][][]sim.Metrics{{none, better, same}, {none, better, worse}, {deep, better, worse}})
+	want := "Halts with a visible auction price always made the crash shallower." +
+		" With a hidden price they did so in 1 of 3 cases, and made it deeper in 1." +
+		" Without halts, the crash was deeper when the makers stayed."
+	if got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	got = stayVerdict([][][]sim.Metrics{{none, better, same}, {none, same, same}})
+	if want := "Halts with a visible auction price made the crash shallower in 1 of 2 cases. With a hidden price they did so in 0 of 2 cases, and made it deeper in 0."; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
 func TestLearningVerdict(t *testing.T) {
 	times := []float64{0, 1, 2}
 	hump := learningVerdict(times, []chart.Bar{{Value: -90, Err: 10}, {Value: 200, Err: 10}, {Value: 50, Err: 10}})

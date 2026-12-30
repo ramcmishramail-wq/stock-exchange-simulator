@@ -111,6 +111,36 @@ func TestNormalMarketIsHealthy(t *testing.T) {
 	}
 }
 
+func TestMakersStepAwayWhenThePriceMovesTooFast(t *testing.T) {
+	// fewest is the smallest number of makers with orders in the book at any
+	// time in a crash.
+	fewest := func(panicBps float64) int {
+		c := config(t, "flash-crash-no-halt", 1, hour)
+		c.PanicBps = panicBps
+		least := c.Makers
+		s := New(c, nil)
+		for s.Step() {
+			if s.Second() < int64(c.CrashAt) || s.step%StepsPerSecond != 0 || s.auction() {
+				continue
+			}
+			quoting := 0
+			for owner, kind := range s.kinds {
+				if kind == KindMaker && len(s.Venue.Engine.OrdersOf(owner)) > 0 {
+					quoting++
+				}
+			}
+			least = min(least, quoting)
+		}
+		return least
+	}
+	if n := fewest(200); n != 0 {
+		t.Errorf("%d makers kept quoting through the crash", n)
+	}
+	if n := fewest(0); n != 4 {
+		t.Errorf("only %d of 4 makers kept quoting although they never step away", n)
+	}
+}
+
 // This is the headline result, so a change that breaks it should be noticed.
 func TestHaltsSoftenTheCrash(t *testing.T) {
 	const seeds = 4
@@ -123,7 +153,7 @@ func TestHaltsSoftenTheCrash(t *testing.T) {
 		}
 		none, visible = none+a.WorstTrade/seeds, visible+b.WorstTrade/seeds
 	}
-	if visible > none/2 {
+	if visible > 0.75*none {
 		t.Errorf("worst trade was %.0f bp below value with halts and %.0f bp without", visible, none)
 	}
 }

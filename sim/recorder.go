@@ -2,6 +2,7 @@ package sim
 
 import (
 	"math"
+	"slices"
 
 	"github.com/ramcmishramail-wq/stock-exchange-simulator/engine"
 	"github.com/ramcmishramail-wq/stock-exchange-simulator/ledger"
@@ -32,9 +33,13 @@ type Recorder struct {
 	count   int64
 	made    map[Kind]int64 // shares traded passively, by kind
 	taken   map[Kind]int64
+	held    map[Kind]int64 // shares each kind holds together
+	peak    map[Kind]int64 // the most it has held, long or short
 	spread  mean
 	touch   mean
 	seller  mean
+	reopen  mean
+	halted  bool // whether the auction now running follows a halt
 	worst   float64
 	oneSide int64 // seconds of continuous trading without both sides
 	secs    int64
@@ -60,7 +65,7 @@ func (m mean) value() float64 {
 
 // Record attaches a recorder to a market.
 func Record(s *Sim) *Recorder {
-	r := &Recorder{s: s, made: map[Kind]int64{}, taken: map[Kind]int64{}}
+	r := &Recorder{s: s, made: map[Kind]int64{}, taken: map[Kind]int64{}, held: map[Kind]int64{}, peak: map[Kind]int64{}}
 	s.Venue.Listen(r.observe)
 	return r
 }
@@ -69,6 +74,9 @@ func (r *Recorder) observe(events []engine.Event) {
 	sign := 0.0
 	for i := range events {
 		e := &events[i]
+		if e.Kind == engine.PhaseChanged {
+			r.halted = e.Reason == engine.PriceBand
+		}
 		if e.Kind != engine.Traded {
 			continue
 		}
@@ -79,6 +87,15 @@ func (r *Recorder) observe(events []engine.Event) {
 		if r.s.KindOf(e.Owner) == KindSeller {
 			r.seller.add(discount, float64(e.Qty))
 		}
+		if r.halted {
+			r.reopen.add(discount, float64(e.Qty))
+		}
+		bought := e.Qty
+		if e.Side == engine.Sell {
+			bought = -bought
+		}
+		r.held[r.s.KindOf(e.Owner)] += bought
+		r.held[r.s.KindOf(e.MakerOwner)] -= bought
 		if e.Aggressor == engine.None {
 			continue
 		}
@@ -111,6 +128,9 @@ func (r *Recorder) Sample() {
 	r.Values = append(r.Values, r.s.Value())
 	r.Lasts = append(r.Lasts, float64(r.s.Mark()))
 	r.Halted = append(r.Halted, auction)
+	for kind, shares := range r.held {
+		r.peak[kind] = max(r.peak[kind], abs(shares))
+	}
 	if auction {
 		return
 	}
@@ -149,6 +169,7 @@ type Metrics struct {
 	PricingError float64 `json:"pricing_error_bps"` // typical gap between price and true value
 	WorstTrade   float64 `json:"worst_trade_bps"`   // furthest any trade was below the true value
 	SellerCost   float64 `json:"seller_cost_bps"`   // average discount the distressed seller accepted
+	ReopenError  float64 `json:"reopen_error_bps"`  // how far below the true value halts ended, on average
 	MaxDrawdown  float64 `json:"max_drawdown"`      // fraction
 
 	Kinds       []KindMetrics `json:"kinds"`
@@ -163,7 +184,10 @@ type KindMetrics struct {
 	Position int64   `json:"position"`
 	Profit   float64 `json:"profit"`
 	Volume   int64   `json:"volume"`
-	Passive  float64 `json:"passive"` // share of volume traded by resting orders; only from a Recorder
+
+	// Only from a Recorder.
+	Passive float64 `json:"passive"` // share of volume traded by resting orders
+	Peak    int64   `json:"peak"`    // the largest position the group held together, long or short
 }
 
 // Metrics computes the summary. The final price values open positions.
@@ -171,7 +195,7 @@ func (r *Recorder) Metrics() Metrics {
 	m := Metrics{
 		Trades: r.count, Volume: r.volume, Halts: r.s.Halts(),
 		QuotedSpread: r.spread.value(), TopSize: r.touch.value(),
-		WorstTrade: r.worst, SellerCost: r.seller.value(),
+		WorstTrade: r.worst, SellerCost: r.seller.value(), ReopenError: r.reopen.value(),
 		VenueIncome: r.s.Venue.Ledger.VenueIncome().Ticks() / 100,
 	}
 	if r.secs > 0 {
@@ -217,6 +241,7 @@ func (r *Recorder) Metrics() Metrics {
 	m.Kinds = r.s.ByKind()
 	for i := range m.Kinds {
 		k := &m.Kinds[i]
+		k.Peak = r.peak[k.Kind]
 		if both := r.made[k.Kind] + r.taken[k.Kind]; both > 0 {
 			k.Passive = float64(r.made[k.Kind]) / float64(both)
 		}
@@ -241,8 +266,14 @@ func (s *Sim) ByKind() []KindMetrics {
 		k.Position += a.Position
 		profit[kind] += a.Equity(mark)
 	}
+	kinds := slices.Clone(Kinds)
+	for _, g := range s.Config.Extra {
+		if !slices.Contains(kinds, g.Kind) {
+			kinds = append(kinds, g.Kind)
+		}
+	}
 	var out []KindMetrics
-	for _, kind := range Kinds {
+	for _, kind := range kinds {
 		if k := sums[kind]; k != nil {
 			k.Profit = profit[kind].Ticks() / 100
 			out = append(out, *k)

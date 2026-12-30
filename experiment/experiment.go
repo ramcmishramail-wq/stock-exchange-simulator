@@ -107,12 +107,15 @@ func estimate(xs []float64) Estimate {
 
 // Profit returns a function that reads one group's profit.
 func Profit(kind sim.Kind) func(sim.Metrics) float64 {
-	return func(m sim.Metrics) float64 {
-		for _, k := range m.Kinds {
-			if k.Kind == kind {
-				return k.Profit
-			}
+	return func(m sim.Metrics) float64 { return Group(m, kind).Profit }
+}
+
+// Group returns the numbers of one kind of trader, or zeros if there are none.
+func Group(m sim.Metrics, kind sim.Kind) sim.KindMetrics {
+	for _, k := range m.Kinds {
+		if k.Kind == kind {
+			return k
 		}
-		return 0
 	}
+	return sim.KindMetrics{Kind: kind}
 }

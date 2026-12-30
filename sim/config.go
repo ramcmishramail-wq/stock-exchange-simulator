@@ -55,6 +55,9 @@ type Config struct {
 	Institutions int `json:"institutions"`
 	Fast         int `json:"fast"`
 
+	// Extra adds traders with strategies of your own.
+	Extra []Group `json:"-"`
+
 	// MakerWidth and MakerLearning scale how wide market makers quote and how
 	// much each trade changes their mind. 1 is the usual amount.
 	MakerWidth    float64 `json:"maker_width"`

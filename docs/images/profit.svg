@@ -3,28 +3,28 @@
 <text x="24.0" y="30.0" font-size="17" fill="#191919" text-anchor="start" font-weight="600">Average profit per day by type of trader</text>
 <text x="24.0" y="50.0" font-size="13" fill="#666666" text-anchor="start" font-weight="400">Normal scenario, 40 days. The line across each bar is ± one standard error.</text>
 <text x="24.0" y="86.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">Market maker</text>
-<path d="M497.5 72.0h49.1q4.0 0 4.0 4.0v12.0q0 4.0 -4.0 4.0h-49.1z" fill="#257de0"/>
-<line x1="548.9" x2="552.3" y1="82.0" y2="82.0" stroke="#191919" stroke-width="1.5"/>
-<text x="560.3" y="86.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">31,160</text>
+<path d="M497.7 72.0h49.1q4.0 0 4.0 4.0v12.0q0 4.0 -4.0 4.0h-49.1z" fill="#257de0"/>
+<line x1="549.2" x2="552.5" y1="82.0" y2="82.0" stroke="#191919" stroke-width="1.5"/>
+<text x="560.5" y="86.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">31,154</text>
 <text x="24.0" y="122.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">Value</text>
-<path d="M497.5 108.0h231.3q4.0 0 4.0 4.0v12.0q0 4.0 -4.0 4.0h-231.3z" fill="#257de0"/>
-<line x1="709.6" x2="756.0" y1="118.0" y2="118.0" stroke="#191919" stroke-width="1.5"/>
-<text x="764.0" y="122.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">138,049</text>
+<path d="M497.7 108.0h231.1q4.0 0 4.0 4.0v12.0q0 4.0 -4.0 4.0h-231.1z" fill="#257de0"/>
+<line x1="709.7" x2="756.0" y1="118.0" y2="118.0" stroke="#191919" stroke-width="1.5"/>
+<text x="764.0" y="122.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">137,930</text>
 <text x="24.0" y="158.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">Momentum</text>
-<path d="M497.5 144.0h9.5q4.0 0 4.0 4.0v12.0q0 4.0 -4.0 4.0h-9.5z" fill="#257de0"/>
-<line x1="509.3" x2="512.6" y1="154.0" y2="154.0" stroke="#191919" stroke-width="1.5"/>
-<text x="520.6" y="158.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">7,930</text>
+<path d="M497.7 144.0h9.5q4.0 0 4.0 4.0v12.0q0 4.0 -4.0 4.0h-9.5z" fill="#257de0"/>
+<line x1="509.6" x2="512.9" y1="154.0" y2="154.0" stroke="#191919" stroke-width="1.5"/>
+<text x="520.9" y="158.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">7,936</text>
 <text x="24.0" y="194.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">Noise</text>
-<path d="M497.5 180.0h-228.2q-4.0 0 -4.0 4.0v12.0q0 4.0 4.0 4.0h228.2z" fill="#ec4647"/>
+<path d="M497.7 180.0h-228.5q-4.0 0 -4.0 4.0v12.0q0 4.0 4.0 4.0h228.5z" fill="#ec4647"/>
 <line x1="260.0" x2="270.5" y1="190.0" y2="190.0" stroke="#191919" stroke-width="1.5"/>
-<text x="252.0" y="194.0" font-size="13" fill="#191919" text-anchor="end" font-weight="400">-136,212</text>
+<text x="252.0" y="194.0" font-size="13" fill="#191919" text-anchor="end" font-weight="400">-136,394</text>
 <text x="24.0" y="230.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">Institution</text>
-<path d="M497.5 216.0h-80.3q-4.0 0 -4.0 4.0v12.0q0 4.0 4.0 4.0h80.3z" fill="#ec4647"/>
-<line x1="390.9" x2="435.5" y1="226.0" y2="226.0" stroke="#191919" stroke-width="1.5"/>
-<text x="382.9" y="230.0" font-size="13" fill="#191919" text-anchor="end" font-weight="400">-49,456</text>
+<path d="M497.7 216.0h-79.8q-4.0 0 -4.0 4.0v12.0q0 4.0 4.0 4.0h79.8z" fill="#ec4647"/>
+<line x1="391.8" x2="436.2" y1="226.0" y2="226.0" stroke="#191919" stroke-width="1.5"/>
+<text x="383.8" y="230.0" font-size="13" fill="#191919" text-anchor="end" font-weight="400">-49,154</text>
 <text x="24.0" y="266.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">The exchange (fees)</text>
-<path d="M497.5 252.0h10.5q4.0 0 4.0 4.0v12.0q0 4.0 -4.0 4.0h-10.5z" fill="#257de0"/>
-<line x1="511.9" x2="512.1" y1="262.0" y2="262.0" stroke="#191919" stroke-width="1.5"/>
-<text x="520.1" y="266.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">8,530</text>
-<line x1="497.5" x2="497.5" y1="66.0" y2="286.0" stroke="#666666"/>
+<path d="M497.7 252.0h10.5q4.0 0 4.0 4.0v12.0q0 4.0 -4.0 4.0h-10.5z" fill="#257de0"/>
+<line x1="512.2" x2="512.4" y1="262.0" y2="262.0" stroke="#191919" stroke-width="1.5"/>
+<text x="520.4" y="266.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">8,529</text>
+<line x1="497.7" x2="497.7" y1="66.0" y2="286.0" stroke="#666666"/>
 </svg>

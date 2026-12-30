@@ -95,7 +95,7 @@ rough idea of it, the fast trader knows it, and nobody else does.
 
 | Trader | Count | What it does |
 |---|---:|---|
-| Market maker | 4 | Quotes five prices on each side. Raises its estimate when others buy and lowers it when they sell, leans its quotes against its own position, and quotes wider when the price is jumpy. Stops quoting for a while after a very large move |
+| Market maker | 4 | Quotes five prices on each side. Raises its estimate when others buy and lowers it when they sell, leans its quotes against its own position, and quotes wider when the price is jumpy. Stops quoting for 20 to 60 seconds after a move of 1% to 3% within a minute |
 | Value | 24 | Has its own imperfect estimate of the true value, buys below it and sells above it, and wants a better price when the market is jumpy |
 | Momentum | 16 | Follows the difference between a fast and a slow average of the price, with a stop order for protection |
 | Noise | 60 | Buys and sells at random |
@@ -106,8 +106,8 @@ The news and every trader have their own random numbers, which depend only on th
 scenarios with the same seed have the same news and the same traders, apart from what the scenario
 changes, and can be compared day by day.
 
-To add your own, write a type with an `act(s *Sim)` method in `sim/traders.go` and add it in `sim.New`.
-To trade from outside the program, use the [HTTP API](api.md).
+You can add traders with [a strategy of your own](your-own-strategy.md). To trade from outside the
+program, use the [HTTP API](api.md).
 
 ## What it leaves out
 

@@ -2,17 +2,12 @@ package main
 
 import (
 	"compress/gzip"
-	"context"
 	"errors"
 	"flag"
-	"fmt"
 	"io"
 	"net"
-	"net/http"
 	"os"
-	"os/signal"
 	"strings"
-	"time"
 
 	"github.com/ramcmishramail-wq/stock-exchange-simulator/journal"
 	"github.com/ramcmishramail-wq/stock-exchange-simulator/live"
@@ -59,25 +54,5 @@ func serve(args []string, out io.Writer) (err error) {
 	}
 	defer func() { err = errors.Join(err, finish()) }()
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
-	s := web.NewServer(live.New(cfg, j))
-	h := &http.Server{
-		Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second,
-		BaseContext: func(net.Listener) context.Context { return ctx }, // ends open streams on Ctrl+C
-	}
-	fmt.Fprintf(out, "The market is open at http://%s\nPress Ctrl+C to close it.\n", ln.Addr())
-	failed := make(chan error, 1)
-	go func() { failed <- h.Serve(ln) }()
-	done := make(chan error, 1)
-	go func() { done <- s.Run(ctx) }()
-	select {
-	case err := <-failed:
-		stop()
-		return errors.Join(err, <-done)
-	case err := <-done:
-		wait, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		return errors.Join(err, h.Shutdown(wait))
-	}
+	return web.Serve(ln, live.New(cfg, j), out)
 }

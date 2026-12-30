@@ -143,6 +143,9 @@ var crashRules = []struct{ scenario, label string }{
 func (r *report) crash() error {
 	seen := Difference(r.runs["flash-crash"], r.runs["flash-crash-no-halt"], worst)
 	blind := Difference(r.runs["flash-crash-blind-halt"], r.runs["flash-crash-no-halt"], worst)
+	reopen := func(scenario string) Estimate {
+		return Average(r.runs[scenario], func(m sim.Metrics) float64 { return m.ReopenError })
+	}
 	r.p("## Do trading halts soften a crash?\n")
 	r.p("**%s**\n", crashVerdict(seen, blind, Difference(r.runs["flash-crash"], r.runs["flash-crash-blind-halt"], worst)))
 	r.p("At a random moment from 20 to 30 minutes in, a seller dumps 200,000 shares at market, 2,000 a second. With halts on, a trade more than 2%% from the recent average price stops trading for a minute, and an auction then finds a new price. In the last row the traders cannot see the price that auction is heading for, only the last trade.\n")
@@ -158,6 +161,8 @@ func (r *report) crash() error {
 	})
 	r.p("Compared day by day with no halts, the worst trade changed by %+.0f ± %.0f bp with a visible auction price and %+.0f ± %.0f bp with a hidden one.\n",
 		seen.Mean, seen.Err, blind.Mean, blind.Err)
+	r.p("Halts ended %s bp below the true value on average when traders could see the auction price, and %s bp below it when they could not. Without that price they have only the last trade to go by, and that was made in the crash.\n",
+		show("%.0f", reopen("flash-crash")), show("%.0f", reopen("flash-crash-blind-halt")))
 	svg, err := crashChart()
 	if err != nil {
 		return err
@@ -169,24 +174,97 @@ func (r *report) crash() error {
 
 	r.p("### Does the answer depend on how fast the seller sells?\n")
 	r.p("The same 200,000 shares, sold at different speeds, over the first hour of %d days. The numbers are the worst trade below true value, in basis points.\n", r.seeds)
-	head, rule := "| Shares a second |", "|---:|"
+	var speeds []variant
+	for _, rate := range []int64{1000, 2000, 4000, 8000} {
+		label := format.Thousands(rate)
+		speeds = append(speeds, variant{label, label + " shares a second", func(c *sim.Config) { c.CrashRate = rate }})
+	}
+	table, _, err := r.crashGrid("Shares a second", speeds)
+	if err != nil {
+		return err
+	}
+	r.p("%s", table)
+
+	r.p("### Does it depend on when market makers step away?\n")
+	r.p("A market maker stops quoting for 20 to 60 seconds when the price has moved too far within a minute. For the average maker that is usually 2%%. Here they step away sooner, later, or never.\n")
+	steps := []variant{
+		{"1%", "makers step away at 1%", func(c *sim.Config) { c.PanicBps = 100 }},
+		{"2% (usual)", "makers step away at 2%", func(c *sim.Config) { c.PanicBps = 200 }},
+		{"4%", "makers step away at 4%", func(c *sim.Config) { c.PanicBps = 400 }},
+		{"Never", "makers never step away", func(c *sim.Config) { c.PanicBps = 0 }},
+	}
+	table, grid, err := r.crashGrid("Makers step away after a move of", steps)
+	if err != nil {
+		return err
+	}
+	r.p("**%s**\n", stayVerdict(grid))
+	r.p("%s", table)
+	held := func(days []sim.Metrics) string {
+		e := Average(days, func(m sim.Metrics) float64 { return float64(Group(m, sim.KindMaker).Peak) })
+		return format.Thousands(int64(math.Round(e.Mean)))
+	}
+	r.p("Makers who stay buy from the seller until they may not hold any more. Then they undercut each other to pass the shares on, and the price falls with them. In an average crash without halts, the four of them together held %s shares at the worst moment if they never stepped away, and %s if they stepped away as usual. Their limit is 48,000.\n",
+		held(grid[3][0]), held(grid[1][0]))
+	return nil
+}
+
+// variant is one change to a scenario.
+type variant struct {
+	label    string // in the table
+	progress string
+	change   func(*sim.Config)
+}
+
+// crashGrid plays the first hour of every crash under each rule and each variant.
+// It returns a table of the worst trades, and the days by variant and rule.
+func (r *report) crashGrid(corner string, variants []variant) (table string, grid [][][]sim.Metrics, err error) {
+	head, rule := "| "+corner+" |", "|---:|"
 	for _, c := range crashRules {
 		head, rule = head+" "+c.label+" |", rule+"---:|"
 	}
-	r.p("%s\n%s", head, rule)
-	for _, rate := range []int64{1000, 2000, 4000, 8000} {
-		line := "| " + format.Thousands(rate) + " |"
+	table = head + "\n" + rule + "\n"
+	for _, v := range variants {
+		line := "| " + v.label + " |"
+		var row [][]sim.Metrics
 		for _, c := range crashRules {
-			ms, err := r.repeat(fmt.Sprintf("%s at %d shares a second", c.scenario, rate), c.scenario, 3600, func(c *sim.Config) { c.CrashRate = rate })
+			ms, err := r.repeat(c.scenario+", "+v.progress, c.scenario, 3600, v.change)
 			if err != nil {
-				return err
+				return "", nil, err
 			}
+			row = append(row, ms)
 			line += " " + show("%.0f", Average(ms, worst)) + " |"
 		}
-		r.p("%s", line)
+		grid = append(grid, row)
+		table += line + "\n"
 	}
-	r.p("")
-	return nil
+	return table, grid, nil
+}
+
+// stayVerdict says how often each kind of halt helped, and what makers did to a
+// crash without halts. grid is by variant and rule, with the last to leave last.
+func stayVerdict(grid [][][]sim.Metrics) string {
+	count := func(rule int) (shallower, deeper int) {
+		for _, row := range grid {
+			switch direction(Difference(row[rule], row[0], worst)) {
+			case -1:
+				shallower++
+			case 1:
+				deeper++
+			}
+		}
+		return shallower, deeper
+	}
+	seen, _ := count(1)
+	text := fmt.Sprintf("Halts with a visible auction price made the crash shallower in %d of %d cases.", seen, len(grid))
+	if seen == len(grid) {
+		text = "Halts with a visible auction price always made the crash shallower."
+	}
+	blind, worse := count(2)
+	text += fmt.Sprintf(" With a hidden price they did so in %d of %d cases, and made it deeper in %d.", blind, len(grid), worse)
+	if direction(Difference(grid[len(grid)-1][0], grid[0][0], worst)) > 0 {
+		text += " Without halts, the crash was deeper when the makers stayed."
+	}
+	return text
 }
 
 // crashVerdict states the finding in words. seen and blind compare each kind of

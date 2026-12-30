@@ -8,8 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"net"
 	"net/http"
+	"os"
+	"os/signal"
 	"strconv"
 	"sync"
 	"time"
@@ -35,6 +39,32 @@ type Server struct {
 // NewServer returns a server for a market. The market must not be used by
 // anyone else afterwards.
 func NewServer(m *live.Market) *Server { return &Server{market: m} }
+
+// Serve opens a market to browsers until someone presses Ctrl+C, and then closes
+// it. It writes the address to out.
+func Serve(ln net.Listener, m *live.Market, out io.Writer) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	s := NewServer(m)
+	h := &http.Server{
+		Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second,
+		BaseContext: func(net.Listener) context.Context { return ctx }, // ends open streams on Ctrl+C
+	}
+	fmt.Fprintf(out, "The market is open at http://%s\nPress Ctrl+C to close it.\n", ln.Addr())
+	failed := make(chan error, 1)
+	go func() { failed <- h.Serve(ln) }()
+	done := make(chan error, 1)
+	go func() { done <- s.Run(ctx) }()
+	select {
+	case err := <-failed:
+		stop()
+		return errors.Join(err, <-done)
+	case err := <-done:
+		wait, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		return errors.Join(err, h.Shutdown(wait))
+	}
+}
 
 // Run moves the market forward in real time until ctx ends, then closes it.
 func (s *Server) Run(ctx context.Context) error {

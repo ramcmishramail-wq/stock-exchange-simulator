@@ -6,9 +6,16 @@ A small but complete stock exchange, written in Go. It has an order book that ma
 orders, 107 simulated traders who keep it busy, and a live view in your browser where you can trade
 against them.
 
-![The live view while a crash has halted trading](docs/images/live.png)
+**[Play it in your browser](https://ramcmishramail-wq.github.io/stock-exchange-simulator/)**, with
+nothing to install.
 
-## Try it
+[![The live view while a crash has halted trading](docs/images/live.png)](https://ramcmishramail-wq.github.io/stock-exchange-simulator/)
+
+You can place orders, release good or bad news, or press "Dump 200,000 shares" to start a crash and
+watch the exchange halt trading. The blue glow behind the price shows where orders are waiting. In a
+crash you can see them disappear.
+
+## Run it yourself
 
 You need [Go 1.27](https://go.dev/dl/) or newer, and nothing else.
 
@@ -18,9 +25,7 @@ cd stock-exchange-simulator
 go run ./cmd/exchange serve
 ```
 
-Open <http://127.0.0.1:8080>. You can place orders, release good or bad news, or press "Dump 200,000
-shares" to start a crash and watch the exchange halt trading. The blue glow behind the price shows
-where orders are waiting. In a crash you can see them disappear.
+Then open <http://127.0.0.1:8080>.
 
 ## What is inside
 
@@ -34,6 +39,7 @@ where orders are waiting. In a crash you can see them disappear.
   fees must add up to exactly zero. The simulator checks that they do.
 - **A journal.** A whole trading day can be recorded, replayed and checked event by event.
 - **Experiments.** Any setup can be run over many days and compared, with error bars.
+- **Room for your own strategy.** Write one method, and see over many days whether it makes money.
 
 It uses only Go's standard library, and the page uses no JavaScript packages.
 
@@ -45,15 +51,20 @@ averages over 40 simulated days, ± one standard error:
 
 | Rules | Worst trade, compared with the share's true value |
 |---|---:|
-| No halts | 9.41% below ± 0.33 |
-| Halts, and traders can see the price the auction is heading for | 2.78% below ± 0.08 |
-| Halts, but that price is hidden | 5.82% below ± 0.12 |
+| No halts | 4.80% below ± 0.09 |
+| Halts, and traders can see the price the auction is heading for | 2.78% below ± 0.09 |
+| Halts, but that price is hidden | 5.75% below ± 0.13 |
 
 ![The price during the same crash under each set of rules](docs/images/crash.svg)
 
-In this market halts made the crash much shallower, and more so when traders could see the auction
-price forming. They only help in a real rush, though: when the same shares were sold at half the
-speed, the worst trade was about 1.5% below the true value under all three sets of rules.
+In this market halts made the crash much shallower, but only when traders could see the auction price
+forming. With that price hidden, all they had to go by was the last trade, which was made in the crash.
+So the auctions reopened too low, and the price fell further than with no halts at all.
+
+There are two limits to this. Halts only matter in a real rush: when the same shares were sold at half the
+speed, the worst trade was about 1.5% below the true value under all three sets of rules. And how much a
+hidden price hurts depends on how soon the market makers step away, as [the full results](docs/results.md)
+show.
 
 ## Who pays for a very fast trader?
 
@@ -71,6 +82,32 @@ customers, who makes money, and where the simulated prices behave like real ones
 
 All of this is about simulated traders whose settings I tuned by hand, and the crash was sized to set
 off the halts. So it shows how these mechanisms can work, not how much they matter in a real market.
+
+## Would your strategy make money?
+
+Write a type with one method, and put it in the market:
+
+```go
+func (t *trend) Act() {
+	if !t.Every(10) || t.InAuction() {
+		return
+	}
+	move := t.Mid() - t.before
+	t.before = t.Mid()
+	switch {
+	case move >= t.needed:
+		t.MoveTo(t.size)
+	case move <= -t.needed:
+		t.MoveTo(-t.size)
+	default:
+		t.MoveTo(0)
+	}
+}
+```
+
+This one follows the last price move. [The guide](docs/your-own-strategy.md) shows how it loses money by
+trading too often, makes money by waiting for large moves, and fails badly with 40 times as many shares,
+because by then it is chasing its own footprints. Recorded prices could not have shown that last part.
 
 ## Commands
 
@@ -120,7 +157,8 @@ is a small market maker that does this.
 - Tests check after every command that positions add up to zero and that no money appears or
   disappears.
 - Every push rebuilds the [results page](docs/results.md) from nothing, and fails if one character
-  differs from the published one.
+  differs from the published one. It also runs every command in the
+  [strategy guide](docs/your-own-strategy.md) again and compares the output.
 - The version that runs in the browser is built and traded in.
 
 ```sh
@@ -136,7 +174,8 @@ go test ./...
 | `sim` | The traders, the share's true value, and the measurements |
 | `experiment`, `chart` | Repeated runs, statistics, and the results page |
 | `live`, `web` | The live market, its API and its page |
-| `cmd`, `examples` | The command line tool, the in-browser build, and the example bot |
+| `cmd` | The command line tool and the in-browser build |
+| `examples` | A trading strategy to start from, and a bot that trades over HTTP |
 
 [How it works](docs/how-it-works.md) explains the rules, the traders and what the simulation leaves out.
 

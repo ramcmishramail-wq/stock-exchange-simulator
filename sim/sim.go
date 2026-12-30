@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"hash/fnv"
 	"math"
 	"math/rand/v2"
 	"slices"
@@ -27,8 +28,11 @@ const (
 // Kinds lists every kind in display order.
 var Kinds = []Kind{KindYou, KindMaker, KindValue, KindMomentum, KindNoise, KindInstitution, KindFast, KindSeller}
 
-// agent is a simulated trader. act is called once per step.
-type agent interface{ act(s *Sim) }
+// agent is a trader together with the strategy that drives it.
+type agent struct {
+	*Trader
+	Strategy
+}
 
 // Sim is a running market. It is not safe for concurrent use.
 type Sim struct {
@@ -84,29 +88,44 @@ func New(cfg Config, j *journal.Writer) *Sim {
 
 	s.kinds[You] = KindYou
 	s.Venue.SetLimit(You, 10_000)
-	s.add(KindMaker, cfg.Makers, 12_000, newMaker)
-	s.add(KindValue, cfg.Values, 20_000, newValue)
-	s.add(KindMomentum, cfg.Momentum, 4_000, newMomentum)
-	s.add(KindNoise, cfg.Noise, 3_000, newNoise)
-	s.add(KindInstitution, cfg.Institutions, 80_000, newInstitution)
-	s.add(KindFast, cfg.Fast, 10_000, newFast)
+	s.add(Group{KindMaker, cfg.Makers, 12_000, newMaker})
+	s.add(Group{KindValue, cfg.Values, 20_000, newValue})
+	s.add(Group{KindMomentum, cfg.Momentum, 4_000, newMomentum})
+	s.add(Group{KindNoise, cfg.Noise, 3_000, newNoise})
+	s.add(Group{KindInstitution, cfg.Institutions, 80_000, newInstitution})
+	s.add(Group{KindFast, cfg.Fast, 10_000, newFast})
 	if cfg.CrashShares > 0 {
-		s.add(KindSeller, 1, cfg.CrashShares, newSeller)
+		s.add(Group{KindSeller, 1, cfg.CrashShares, newSeller})
+	}
+	for _, g := range cfg.Extra {
+		s.add(g)
 	}
 	return s
 }
 
-// add creates n traders of a kind, each with its own account, position limit and
+// add creates a group's traders, each with its own account, position limit and
 // random numbers. The numbers depend only on the seed, the kind and the trader's
-// place in it, so two scenarios with the same seed share the traders they have in
+// place in it, so two markets with the same seed share the traders they have in
 // common, as well as the news.
-func (s *Sim) add(kind Kind, n int, limit int64, build func(trader) agent) {
-	kindNumber := uint64(slices.Index(Kinds, kind) + 1)
-	for i := range n {
+func (s *Sim) add(g Group) {
+	number := uint64(slices.Index(Kinds, g.Kind) + 1)
+	if number == 0 { // not a built-in kind
+		h := fnv.New32a()
+		h.Write([]byte(g.Kind))
+		number = 1<<31 | uint64(h.Sum32())
+	}
+	already := 0
+	for _, kind := range s.kinds {
+		if kind == g.Kind {
+			already++
+		}
+	}
+	for i := range g.Count {
 		id := int32(len(s.kinds)) + You
-		s.kinds[id] = kind
-		s.Venue.SetLimit(id, limit)
-		s.agents = append(s.agents, build(trader{id: id, rng: rand.New(rand.NewPCG(s.Config.Seed, kindNumber<<32+uint64(i)))}))
+		s.kinds[id] = g.Kind
+		s.Venue.SetLimit(id, g.Limit)
+		t := &Trader{id: id, sim: s, Rand: rand.New(rand.NewPCG(s.Config.Seed, number<<32+uint64(already+i)))}
+		s.agents = append(s.agents, agent{t, g.New(t)})
 	}
 }
 
@@ -124,7 +143,8 @@ func (s *Sim) Step() bool {
 	}
 	s.turns.Shuffle(len(s.agents), func(i, j int) { s.agents[i], s.agents[j] = s.agents[j], s.agents[i] })
 	for _, a := range s.agents {
-		a.act(s)
+		a.expire()
+		a.Act()
 	}
 	s.refreshMarket()
 	return true
@@ -239,7 +259,7 @@ func (s *Sim) News(bps float64) { s.logValue += math.Log1p(bps * 1e-4) }
 func (s *Sim) Dump(shares, perSecond int64) {
 	c := &s.Config
 	if c.CrashShares == 0 {
-		s.add(KindSeller, 1, shares, newSeller)
+		s.add(Group{KindSeller, 1, shares, newSeller})
 	}
 	c.CrashAt = int(s.Second())
 	c.CrashShares += shares
@@ -276,6 +296,8 @@ func (s *Sim) AuctionEndsIn() int64 {
 	}
 	return max(0, (s.auctionEnds-s.step+StepsPerSecond-1)/StepsPerSecond)
 }
+
+func (s *Sim) auction() bool { return s.Venue.Engine.Phase() == engine.Auction }
 
 // KindOf returns the strategy of an account.
 func (s *Sim) KindOf(owner int32) Kind { return s.kinds[owner] }

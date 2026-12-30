@@ -467,6 +467,7 @@ func (m *Market) Do(r Request) error {
 		if err != nil {
 			return err
 		}
+		cfg.Extra = m.sim.Config.Extra
 		*m = Market{speed: m.speed, ids: m.ids}
 		m.open(cfg, nil)
 	default:
