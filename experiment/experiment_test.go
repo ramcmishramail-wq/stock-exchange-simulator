@@ -1,6 +1,7 @@
 package experiment
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -37,7 +38,7 @@ func TestDifferenceIsPaired(t *testing.T) {
 func TestRepeatDoesNotDependOnProcessors(t *testing.T) {
 	run := func(procs int) []sim.Metrics {
 		defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(procs))
-		ms, err := Repeat("busy", 4, 600, nil)
+		ms, err := Repeat("busy", 0, 4, 600, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -45,6 +46,47 @@ func TestRepeatDoesNotDependOnProcessors(t *testing.T) {
 	}
 	if !reflect.DeepEqual(run(1), run(4)) {
 		t.Fatal("results changed with the number of processors")
+	}
+}
+
+func TestRepeatSkipsDays(t *testing.T) {
+	all, err := Repeat("busy", 0, 3, 600, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last, err := Repeat("busy", 2, 1, 600, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(last) != 1 || !reflect.DeepEqual(last[0], all[2]) {
+		t.Error("the third day is another one after leaving out two")
+	}
+}
+
+func TestDaysThatAreTooShort(t *testing.T) {
+	for _, c := range []struct {
+		scenario string
+		seconds  int
+		want     string // in the error
+	}{
+		{"normal", 0, "at least 4 minutes"},
+		{"normal", 239, "at least 4 minutes"},
+		{"normal", 240, ""},
+		{"flash-crash", 1200, "the crash on day 1 begins after 27 minutes"},
+		{"flash-crash", 2220, ""}, // long enough for the latest crash there can be
+	} {
+		cfg, err := sim.NewConfig(c.scenario, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.Seconds = c.seconds
+		_, err = Run(cfg, nil)
+		if (err == nil) != (c.want == "") || err != nil && !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s for %d seconds: got %v, want an error about %q", c.scenario, c.seconds, err, c.want)
+		}
+	}
+	if err := each(3, func(i int) error { return []error{nil, errors.New("second"), errors.New("third")}[i] }); err == nil || err.Error() != "second" {
+		t.Errorf("got %v, want the first error", err)
 	}
 }
 
@@ -124,16 +166,99 @@ func TestSpeedVerdict(t *testing.T) {
 	}
 }
 
+func read(t *testing.T, name string) string {
+	t.Helper()
+	text, err := os.ReadFile(filepath.Join("..", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(text)
+}
+
+// published returns the first table below a heading of the results, by the first
+// cell of each row.
+func published(t *testing.T, heading string) map[string][]Estimate {
+	t.Helper()
+	_, text, found := strings.Cut(read(t, "docs/results.md"), "\n"+heading+"\n")
+	if !found {
+		t.Fatalf("the results have no part %q", heading)
+	}
+	rows := map[string][]Estimate{}
+	for _, line := range strings.Split(text, "\n") {
+		if !strings.HasPrefix(line, "|") {
+			if len(rows) > 0 {
+				break
+			}
+			continue
+		}
+		cells := strings.Split(strings.Trim(line, "|"), "|")
+		var row []Estimate
+		for _, cell := range cells[1:] {
+			var e Estimate
+			fmt.Sscanf(strings.ReplaceAll(cell, ",", ""), " %f ± %f", &e.Mean, &e.Err)
+			row = append(row, e)
+		}
+		rows[strings.TrimSpace(cells[0])] = row
+	}
+	return rows
+}
+
+// Most sentences in the results are chosen by the numbers, but some are always
+// the same. If the numbers ever stop supporting those, change the sentences.
+func TestResultsSupportTheText(t *testing.T) {
+	support := func(claim string, ok bool) {
+		t.Helper()
+		if !ok {
+			t.Errorf("the numbers no longer support this: %s", claim)
+		}
+	}
+	clearly := func(a, b Estimate) bool { // a is more than b
+		return direction(Estimate{a.Mean - b.Mean, math.Hypot(a.Err, b.Err)}) > 0
+	}
+	results := read(t, "docs/results.md")
+
+	var seen, hidden Estimate
+	_, text, _ := strings.Cut(results, "\nHalts ended ")
+	if _, err := fmt.Sscanf(text, "%f ± %f bp below", &seen.Mean, &seen.Err); err != nil {
+		t.Fatal(err)
+	}
+	_, text, _ = strings.Cut(text, "and ")
+	if _, err := fmt.Sscanf(text, "%f ± %f bp below", &hidden.Mean, &hidden.Err); err != nil {
+		t.Fatal(err)
+	}
+	support("a halt with a hidden auction price ends further below the true value", clearly(hidden, seen))
+
+	var stayed, left float64
+	_, text, _ = strings.Cut(results, "together held up to ")
+	if _, err := fmt.Sscanf(strings.ReplaceAll(text[:200], ",", ""), "%f shares if they never stepped away and up to %f if", &stayed, &left); err != nil {
+		t.Fatal(err)
+	}
+	support("makers who stay buy until they may not hold any more", stayed > 0.95*48_000 && left < stayed)
+
+	learning := published(t, "### Should they listen to their customers?")
+	const kurt = 3
+	support("the kurtosis rises when makers react more strongly than is good for them",
+		clearly(learning["2 times as strong"][0], learning["4 times as strong"][0]) &&
+			clearly(learning["4 times as strong"][kurt], learning["2 times as strong"][kurt]) &&
+			clearly(learning["8 times as strong"][kurt], learning["4 times as strong"][kurt]))
+
+	habits := published(t, "## Does it look like a real market?")
+	if len(habits) != len(calm)+2 { // with the two lines above them
+		t.Fatalf("read %d rows", len(habits))
+	}
+	for _, scenario := range calm {
+		row := habits["`"+scenario+"`"]
+		excess, next, size, sign := row[1], row[2], row[3], row[4]
+		support(scenario+": large moves are common", direction(excess) > 0)
+		support(scenario+": a move tends to continue", direction(next) > 0 && next.Mean > 0.1)
+		support(scenario+": quiet and busy spells cluster, weakly", size.Mean > 0.03 && size.Mean < 0.2)
+		support(scenario+": buys follow buys, weakly", sign.Mean > 0.03 && sign.Mean < 0.2)
+	}
+}
+
 // The front page repeats some results, in percent instead of basis points.
 func TestReadmeRepeatsTheResults(t *testing.T) {
-	read := func(name string) string {
-		text, err := os.ReadFile(filepath.Join("..", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(text)
-	}
-	readme, results := read("README.md"), read("docs/results.md")
+	readme, results := read(t, "README.md"), read(t, "docs/results.md")
 	for _, c := range []struct {
 		row    string // in the results
 		column int
@@ -164,14 +289,60 @@ func TestReadmeRepeatsTheResults(t *testing.T) {
 		}
 	}
 	// Sentences that quote a number.
+	flat := strings.Join(strings.Fields(readme), " ")
 	for _, c := range [][2]string{
-		{"typically 11 times as far as what the slow order cost", "typically 11\ntimes as far as the slow purchase cost"},
-		{"win back 59% of what they had lost", "won back at most 59% of\nit"},
+		{"changed the average price by 11 times what the slow order cost", "changed the average price by 11 times what the slow purchase cost"},
+		{"about 1.2% of a day's trading", "about 1% of a day's trading"},
+		{"win back 59% of what they had lost", "won back at most 59% of it"},
 		{"the quoted spread rose from 1.79 to 4.66 bp", "2.6 times as wide"},
-		{"pushed the price 9.0 ± 1.1 times as far", "about nine times as\nfar"},
+		{"pushed the price 9.0 ± 1.1 times as far", "about nine times as far"},
+		{"returns became harder to predict", "its next move becomes harder to predict"},
+		{"The price also stayed closer to the true value", "The price then follows the true value more closely"},
 	} {
-		if !strings.Contains(results, c[0]) || !strings.Contains(readme, c[1]) {
-			t.Errorf("the results say %q (%v) and the README %q (%v)", c[0], strings.Contains(results, c[0]), c[1], strings.Contains(readme, c[1]))
+		if !strings.Contains(results, c[0]) || !strings.Contains(flat, c[1]) {
+			t.Errorf("the results say %q (%v) and the README %q (%v)", c[0], strings.Contains(results, c[0]), c[1], strings.Contains(flat, c[1]))
+		}
+	}
+	// Sentences that sum up a few rows.
+	for rule, e := range published(t, "### Does the answer depend on how fast the seller sells?")["1,000"] {
+		if math.Abs(e.Mean-150) > 10 {
+			t.Errorf("the README says 1.5%% for all rules at half the speed, but rule %d has %v bp", rule, e.Mean)
+		}
+	}
+	const none, hidden = 0, 2
+	for when, row := range published(t, "### Does it depend on when market makers step away?") {
+		if stay := when == "4%" || when == "Never"; stay && row[hidden].Mean > row[none].Mean-3*math.Hypot(row[hidden].Err, row[none].Err) {
+			t.Errorf("the README says halts with a hidden price help when makers stay longer (%s), but it was %v bp with and %v without", when, row[hidden], row[none])
+		}
+	}
+	makers := func(who string) float64 {
+		return published(t, "### Can market makers win it back by quoting wider?")[who][0].Mean
+	}
+	if left := makers("Fast trader, usual quotes") / makers("No fast trader, usual quotes"); left > 0.15 {
+		t.Errorf("the README says market makers lose almost everything to a fast trader, but %.0f%% is left", 100*left)
+	}
+}
+
+// The Go code on the front page comes from files that other tests run.
+func TestReadmeShowsWorkingCode(t *testing.T) {
+	readme := read(t, "README.md")
+	blocks := strings.Split(readme, "```go\n")[1:]
+	sources := []string{"examples/strategy/main.go", "engine/example_test.go"}
+	if len(blocks) != len(sources) {
+		t.Fatalf("the README shows %d pieces of Go", len(blocks))
+	}
+	for i, name := range sources {
+		code, _, _ := strings.Cut(blocks[i], "```")
+		source := strings.ReplaceAll(read(t, name), "\t// Output:\n", "")
+		inside := strings.ReplaceAll(source, "\n\t", "\n") // the body of a function, without its indentation
+		if !strings.Contains(source, "\n"+code) && !strings.Contains(inside, "\n"+code) {
+			t.Errorf("the README shows this, but %s does not contain it:\n%s", name, code)
+		}
+	}
+	names, _ := sim.Scenarios()
+	for _, name := range names {
+		if !strings.Contains(readme, "`"+name+"`") {
+			t.Errorf("the README does not name the scenario %s", name)
 		}
 	}
 }

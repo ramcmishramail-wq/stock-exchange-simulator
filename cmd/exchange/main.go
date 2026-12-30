@@ -89,8 +89,8 @@ func run(args []string, out io.Writer) error {
 		return err
 	}
 	cfg.Seconds = *minutes * 60
-	if cfg.Seconds < cfg.OpenAuction+cfg.CloseAuction+60 {
-		return fmt.Errorf("a day needs at least %d minutes, for its opening and closing auctions", (cfg.OpenAuction+cfg.CloseAuction+60+59)/60)
+	if err := experiment.Check(cfg); err != nil { // before a journal is overwritten
+		return err
 	}
 	j, finish, err := create(*path, cfg)
 	if err != nil {
@@ -163,8 +163,8 @@ func compare(args []string, out io.Writer) error {
 	if err := parse(fs, args, true); err != nil {
 		return err
 	}
-	if *seeds < 1 || *minutes < 5 {
-		return errors.New("compare needs at least 1 day of 5 minutes")
+	if *seeds < 1 {
+		return errors.New("compare needs at least 1 day")
 	}
 	names := fs.Args()
 	if len(names) == 0 {
@@ -173,7 +173,7 @@ func compare(args []string, out io.Writer) error {
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', tabwriter.AlignRight)
 	fmt.Fprintln(w, "Scenario\tSpread bp\tCost bp\tVolatility %\tPricing error bp\tWorst trade bp\tHalts\tMaker profit\t")
 	for _, name := range names {
-		ms, err := experiment.Repeat(name, *seeds, *minutes*60, nil)
+		ms, err := experiment.Repeat(name, 0, *seeds, *minutes*60, nil)
 		if err != nil {
 			return err
 		}

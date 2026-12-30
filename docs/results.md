@@ -31,7 +31,7 @@ At a random moment from 20 to 30 minutes in, a seller dumps 200,000 shares at ma
 
 Compared day by day with no halts, the worst trade changed by -202 ± 12 bp with a visible auction price and +94 ± 14 bp with a hidden one.
 
-Halts ended 30 ± 4 bp below the true value on average when traders could see the auction price, and 265 ± 10 bp below it when they could not. Without that price they have only the last trade to go by, and that was made in the crash.
+Halts ended 30 ± 4 bp below the true value on average when traders could see the auction price, and 265 ± 10 bp below it when they could not. Without that price, everyone but the value traders has only the last trade to go by, and that was made in the crash.
 
 ![The same crash under three sets of rules](images/crash.svg)
 
@@ -61,24 +61,26 @@ A market maker stops quoting for 20 to 60 seconds when the price has moved too f
 | 4% | 740 ± 17 | 277 ± 8 | 583 ± 12 |
 | Never | 941 ± 33 | 278 ± 8 | 582 ± 12 |
 
-Makers who stay buy from the seller until they may not hold any more. Then they undercut each other to pass the shares on, and the price falls with them. In an average crash without halts, the four of them together held 47,775 shares at the worst moment if they never stepped away, and 40,820 if they stepped away as usual. Their limit is 48,000.
+Makers who stay buy from the seller until they may not hold any more. Then they undercut each other to pass the shares on, and the price falls with them. In an average crash without halts, the four of them together held up to 47,775 shares if they never stepped away, and up to 40,820 if they stepped away as usual. Their limit is 48,000.
 
 ## What does it cost to buy a lot of shares?
 
-**Taking an hour cost 92% less than buying as fast as possible. But in that hour the price also moves by itself, for better or worse, and typically 11 times as far as what the slow order cost.**
+**Taking an hour cost 92% less than buying as fast as possible. But the price also moves by itself in that hour. For better or worse, that typically changed the average price by 11 times what the slow order cost.**
 
 Someone wants to buy 100,000 shares, about 1.2% of a day's trading, and begins 30 minutes into the day. One large order is quick, but it uses up the waiting orders and pays more and more. Small orders spread over some time let others step in.
 
 In a real market nobody knows exactly what such an order cost, because nobody can see the same day without it. Here each day is played twice, with the same news and the same other traders. The cost is what the buyer paid, fees included, above the price at the same moments of the day without the buyer.
 
-| Time taken | Cost when taking (bp) | Cost when waiting (bp) | Price moves by itself (bp) |
+| Time taken | Cost when taking (bp) | Cost when waiting (bp) | Luck (bp) |
 |---|---:|---:|---:|
 | As fast as possible | 58.8 ± 1.9 | – | 6 |
 | 5 minutes | 21.5 ± 0.5 | 17.9 ± 0.8 | 16 |
 | 20 minutes | 8.2 ± 0.2 | 5.7 ± 0.2 | 32 |
 | 60 minutes | 4.5 ± 0.1 | 2.6 ± 0.1 | 50 |
 
-*Taking* means paying the lowest price that a seller asks. *Waiting* means placing an order at the best price that buyers offer, and paying the seller's price only when the order falls behind its schedule. Over 20 minutes, waiting saved 2.5 ± 0.1 bp. The last column is how far the price typically moved while the shares were bought, on the same days without the buyer (the standard deviation). That helps as often as it hurts.
+*Taking* means paying the lowest price that a seller asks. *Waiting* means placing an order at the best price that buyers offer, and paying the seller's price only when the order falls behind its schedule. Over 20 minutes, waiting saved 2.5 ± 0.1 bp.
+
+*Luck* is what the price does by itself in the meantime. It is how far its average over that time typically was from the price at the start, up or down, on the same days without the buyer (one standard deviation).
 
 Even the fastest order took 121 seconds on average. It used up so many waiting orders that it set off 2.0 trading halts, and had to wait for them to end.
 
@@ -117,12 +119,12 @@ Some customers know more than a market maker does. So whenever someone buys, the
 
 | | Makers' profit per day | Quoted spread (bp) | Pricing error (bp) | Excess kurtosis |
 |---|---:|---:|---:|---:|
-| No reaction | -13471 ± 1664 | 2.36 ± 0.03 | 9.7 ± 0.1 | 12.6 ± 1.7 |
-| Half as strong | 21332 ± 633 | 2.10 ± 0.03 | 8.8 ± 0.1 | 8.7 ± 1.1 |
-| Usual | 31154 ± 988 | 1.67 ± 0.02 | 8.4 ± 0.1 | 9.1 ± 1.1 |
-| 2 times as strong | 34102 ± 1096 | 1.31 ± 0.01 | 8.2 ± 0.1 | 16.2 ± 2.1 |
-| 4 times as strong | 25519 ± 1285 | 1.30 ± 0.01 | 8.4 ± 0.1 | 48.0 ± 7.6 |
-| 8 times as strong | 4894 ± 1586 | 1.69 ± 0.03 | 9.1 ± 0.1 | 138.2 ± 19.9 |
+| No reaction | -13,471 ± 1,664 | 2.36 ± 0.03 | 9.7 ± 0.1 | 12.6 ± 1.7 |
+| Half as strong | 21,332 ± 633 | 2.10 ± 0.03 | 8.8 ± 0.1 | 8.7 ± 1.1 |
+| Usual | 31,154 ± 988 | 1.67 ± 0.02 | 8.4 ± 0.1 | 9.1 ± 1.1 |
+| 2 times as strong | 34,102 ± 1,096 | 1.31 ± 0.01 | 8.2 ± 0.1 | 16.2 ± 2.1 |
+| 4 times as strong | 25,519 ± 1,285 | 1.30 ± 0.01 | 8.4 ± 0.1 | 48.0 ± 7.6 |
+| 8 times as strong | 4,894 ± 1,586 | 1.69 ± 0.03 | 9.1 ± 0.1 | 138.2 ± 19.9 |
 
 Makers who overreact move the price at every trade, whoever made it. The rising kurtosis shows the result: calm most of the time, with sudden jumps.
 
@@ -134,10 +136,10 @@ Trading is zero-sum: every trader's profit plus the exchange's fees adds up to e
 
 | | Market maker | Value | Momentum | Noise | Institution |
 |---|---:|---:|---:|---:|---:|
-| `normal` | 31154 ± 988 | 137930 ± 13585 | 7936 ± 971 | -136394 ± 3092 | -49154 ± 13025 |
-| `busy` | 65356 ± 1775 | 296986 ± 25526 | 21780 ± 3019 | -305012 ± 7517 | -88853 ± 24251 |
-| `thin` | 16369 ± 585 | 163131 ± 13401 | 7310 ± 949 | -143538 ± 3197 | -51453 ± 12859 |
-| `no-makers` | 0 ± 0 | 195371 ± 12061 | 142 ± 981 | -157744 ± 2829 | -45293 ± 11986 |
+| `normal` | 31,154 ± 988 | 137,930 ± 13,585 | 7,936 ± 971 | -136,394 ± 3,092 | -49,154 ± 13,025 |
+| `busy` | 65,356 ± 1,775 | 296,986 ± 25,526 | 21,780 ± 3,019 | -305,012 ± 7,517 | -88,853 ± 24,251 |
+| `thin` | 16,369 ± 585 | 163,131 ± 13,401 | 7,310 ± 949 | -143,538 ± 3,197 | -51,453 ± 12,859 |
+| `no-makers` | 0 ± 0 | 195,371 ± 12,061 | 142 ± 981 | -157,744 ± 2,829 | -45,293 ± 11,986 |
 
 ## Does it look like a real market?
 
@@ -150,7 +152,7 @@ Real share prices have some well-known habits. Returns here are over ten seconds
 | `thin` | 1.12 ± 0.02 | 18.3 ± 2.8 | 0.25 ± 0.01 | 0.09 ± 0.00 | 0.06 ± 0.00 |
 | `no-makers` | 1.19 ± 0.02 | 54.2 ± 9.1 | 0.14 ± 0.01 | 0.08 ± 0.00 | 0.06 ± 0.00 |
 
-Three habits show up: large moves are more common than a bell curve allows (excess kurtosis above 0), quiet and busy spells cluster, and buys tend to follow buys. One does not: returns should be close to unpredictable, but here a move tends to continue for some seconds. The next section looks for the reason.
+Three habits show up: large moves are more common than a bell curve allows (excess kurtosis above 0), quiet and busy spells cluster, and buys tend to follow buys. The last two are weak, though: an autocorrelation of 1 is a perfect link, and 0 is none. One habit is missing: returns should be close to unpredictable, but here a move tends to continue for some seconds. The next section looks for the reason.
 
 ![Price and true value over one day](images/day.svg)
 
@@ -173,7 +175,7 @@ Perhaps a move continues because news takes time to reach the price: the value t
 
 | | Fast trader | Market maker | Value | Momentum | Noise | Institution | The exchange (fees) |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Change in profit per day | 75376 ± 2249 | -29364 ± 1280 | -88441 ± 6370 | -3532 ± 463 | 27417 ± 1067 | 16190 ± 6365 | 2353 ± 67 |
+| Change in profit per day | 75,376 ± 2,249 | -29,364 ± 1,280 | -88,441 ± 6,370 | -3,532 ± 463 | 27,417 ± 1,067 | 16,190 ± 6,365 | 2,353 ± 67 |
 
 ### Can market makers win it back by quoting wider?
 
@@ -181,8 +183,8 @@ Perhaps a move continues because news takes time to reach the price: the value t
 
 | | Makers' profit per day | Quoted spread (bp) | Effective spread (bp) | Noise traders' profit per day |
 |---|---:|---:|---:|---:|
-| No fast trader, usual quotes | 31154 ± 988 | 1.67 ± 0.02 | 1.75 ± 0.02 | -136394 ± 3092 |
-| Fast trader, usual quotes | 1790 ± 1118 | 1.79 ± 0.02 | 1.85 ± 0.02 | -108977 ± 2712 |
-| Fast trader, quotes 2 times as wide | 16392 ± 854 | 3.26 ± 0.06 | 3.22 ± 0.06 | -120640 ± 2699 |
-| Fast trader, quotes 3 times as wide | 19019 ± 647 | 4.66 ± 0.08 | 4.56 ± 0.08 | -133445 ± 3067 |
-| Fast trader, quotes 4 times as wide | 15967 ± 770 | 5.81 ± 0.09 | 5.68 ± 0.09 | -140815 ± 2931 |
+| No fast trader, usual quotes | 31,154 ± 988 | 1.67 ± 0.02 | 1.75 ± 0.02 | -136,394 ± 3,092 |
+| Fast trader, usual quotes | 1,790 ± 1,118 | 1.79 ± 0.02 | 1.85 ± 0.02 | -108,977 ± 2,712 |
+| Fast trader, quotes 2 times as wide | 16,392 ± 854 | 3.26 ± 0.06 | 3.22 ± 0.06 | -120,640 ± 2,699 |
+| Fast trader, quotes 3 times as wide | 19,019 ± 647 | 4.66 ± 0.08 | 4.56 ± 0.08 | -133,445 ± 3,067 |
+| Fast trader, quotes 4 times as wide | 15,967 ± 770 | 5.81 ± 0.09 | 5.68 ± 0.09 | -140,815 ± 2,931 |

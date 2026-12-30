@@ -39,7 +39,8 @@ type Config struct {
 	BandBps      int64 `json:"band_bps"` // 0 disables trading halts
 	HaltSeconds  int   `json:"halt_seconds"`
 	// BlindAuctions stops the venue publishing the price an auction would
-	// trade at while it runs. Traders then only know the last trade.
+	// trade at while it runs. Traders who go by the price then only know the
+	// last trade.
 	BlindAuctions bool `json:"blind_auctions"`
 
 	Fees ledger.Fees `json:"fees"`

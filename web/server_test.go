@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -78,6 +80,22 @@ func TestPageAndItsFiles(t *testing.T) {
 	}
 	if code, _ := get(t, srv.URL+"/nothing"); code != 404 {
 		t.Errorf("missing file gave %d", code)
+	}
+}
+
+func TestPageOffersEveryScenario(t *testing.T) {
+	page, err := static.ReadFile("static/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, list, _ := strings.Cut(string(page), `<select id="scenario">`)
+	list, _, _ = strings.Cut(list, "</select>")
+	var offers []string
+	for _, m := range regexp.MustCompile(`<option value="([^"]+)">`).FindAllStringSubmatch(list, -1) {
+		offers = append(offers, m[1])
+	}
+	if names, _ := sim.Scenarios(); !slices.Equal(offers, names) {
+		t.Errorf("the page offers %q, but the scenarios are %q", offers, names)
 	}
 }
 

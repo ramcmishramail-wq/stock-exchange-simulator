@@ -155,7 +155,8 @@ func (r *report) large() error {
 	}
 
 	fast, usual, slow := days[plan{usualShares, 0, false}], days[plan{usualShares, usualMinutes, false}], days[plan{usualShares, 60, false}]
-	// luck is the standard deviation of what the price did by itself.
+	// luck is the standard deviation of what the price did by itself, on average
+	// over the time that the shares were bought.
 	luck := func(minutes int) float64 {
 		return Average(days[plan{usualShares, minutes, false}], drift).Err * math.Sqrt(float64(r.seeds))
 	}
@@ -165,7 +166,7 @@ func (r *report) large() error {
 	r.p("Someone wants to buy %s shares, about %.1f%% of a day's trading, and begins %d minutes into the day. One large order is quick, but it uses up the waiting orders and pays more and more. Small orders spread over some time let others step in.\n",
 		format.Thousands(usualShares), 100*usualShares/volume, buyFrom/60)
 	r.p("In a real market nobody knows exactly what such an order cost, because nobody can see the same day without it. Here each day is played twice, with the same news and the same other traders. The cost is what the buyer paid, fees included, above the price at the same moments of the day without the buyer.\n")
-	r.p("| Time taken | Cost when taking (bp) | Cost when waiting (bp) | Price moves by itself (bp) |\n|---|---:|---:|---:|")
+	r.p("| Time taken | Cost when taking (bp) | Cost when waiting (bp) | Luck (bp) |\n|---|---:|---:|---:|")
 	for _, minutes := range speeds {
 		label, waiting := "As fast as possible", "–"
 		if minutes > 0 {
@@ -173,7 +174,7 @@ func (r *report) large() error {
 		}
 		r.p("| %s | %s | %s | %.0f |", label, show("%.1f", Average(days[plan{usualShares, minutes, false}], cost)), waiting, luck(minutes))
 	}
-	r.p("\n*Taking* means paying the lowest price that a seller asks. *Waiting* means placing an order at the best price that buyers offer, and paying the seller's price only when the order falls behind its schedule. Over %d minutes, waiting saved %s bp. The last column is how far the price typically moved while the shares were bought, on the same days without the buyer (the standard deviation). That helps as often as it hurts.\n",
+	r.p("\n*Taking* means paying the lowest price that a seller asks. *Waiting* means placing an order at the best price that buyers offer, and paying the seller's price only when the order falls behind its schedule. Over %d minutes, waiting saved %s bp.\n\n*Luck* is what the price does by itself in the meantime. It is how far its average over that time typically was from the price at the start, up or down, on the same days without the buyer (one standard deviation).\n",
 		usualMinutes, show("%.1f", Difference(usual, days[plan{usualShares, usualMinutes, true}], cost)))
 	r.p("Even the fastest order took %.0f seconds on average. It used up so many waiting orders that it set off %.1f trading halts, and had to wait for them to end.\n",
 		Average(fast, func(p purchase) float64 { return p.took }).Mean, Average(fast, func(p purchase) float64 { return p.halts }).Mean)
@@ -224,15 +225,15 @@ func ratio(a, b []purchase, f func(purchase) float64) Estimate {
 }
 
 // hurryVerdict compares buying at once with buying over an hour. gap is the
-// difference day by day, and luck how far the price typically moves by itself
-// while the slow order trades.
+// difference day by day, and luck how far the price typically changes the average
+// by moving by itself while the slow order trades.
 func hurryVerdict(fast, slow, gap Estimate, luck float64) string {
 	if direction(gap) >= 0 {
 		return "Taking an hour was no cheaper than buying as fast as possible."
 	}
 	text := fmt.Sprintf("Taking an hour cost %.0f%% less than buying as fast as possible.", 100*(1-slow.Mean/fast.Mean))
 	if luck > 2*slow.Mean {
-		text += fmt.Sprintf(" But in that hour the price also moves by itself, for better or worse, and typically %.0f times as far as what the slow order cost.", luck/slow.Mean)
+		text += fmt.Sprintf(" But the price also moves by itself in that hour. For better or worse, that typically changed the average price by %.0f times what the slow order cost.", luck/slow.Mean)
 	}
 	return text
 }

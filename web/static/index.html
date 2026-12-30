@@ -14,7 +14,8 @@
     <strong id="last">–</strong>
     <span id="change"></span>
   </div>
-  <p id="state" role="status">Opening the market…</p>
+  <p id="state">Opening the market…</p>
+  <p id="news" class="hidden" role="status"></p>
   <p id="clock"></p>
   <div class="controls">
     <button id="pause" type="button">Pause</button>
@@ -92,7 +93,7 @@
         <label class="check"><input type="checkbox" id="post"> Never trade at once (post-only)</label>
       </details>
       <button id="send" class="buy">Buy</button>
-      <p id="error" role="alert"></p>
+      <p class="error" id="error" role="alert"></p>
     </form>
   </section>
 
@@ -160,6 +161,7 @@
       </label>
       <label>Seed <input id="seed" type="number" inputmode="numeric" min="0" step="1" value="1"></label>
       <button>Start</button>
+      <p class="error" id="reset-error" role="alert"></p>
       <p class="hint">The same seed always gives the same traders and news. In the crash scenarios the selling starts 20 to 30 minutes in.</p>
     </form>
     <p class="hint about"><a href="https://github.com/ramcmishramail-wq/stock-exchange-simulator">How it works, and what the experiments found</a></p>

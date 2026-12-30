@@ -61,7 +61,7 @@ func (r *report) p(layout string, args ...any) { fmt.Fprintf(r, layout+"\n", arg
 
 func (r *report) repeat(label, scenario string, seconds int, change func(*sim.Config)) ([]sim.Metrics, error) {
 	r.progress(label)
-	return Repeat(scenario, r.seeds, seconds, change)
+	return Repeat(scenario, 0, r.seeds, seconds, change)
 }
 
 func (r *report) image(name, svg, alt string) error {
@@ -97,9 +97,15 @@ func (r *report) table(rows []row, cols []column) {
 	r.p("")
 }
 
+// show writes an estimate with its error. Whole numbers get separators.
 func show(layout string, e Estimate) string {
+	if layout == "%.0f" {
+		return whole(e.Mean) + " ± " + whole(e.Err)
+	}
 	return fmt.Sprintf(layout+" ± "+layout, e.Mean, e.Err)
 }
+
+func whole(x float64) string { return format.Thousands(int64(math.Round(x))) }
 
 // scenarios returns a row for each named scenario.
 func (r *report) scenarios(names ...string) []row {
@@ -161,7 +167,7 @@ func (r *report) crash() error {
 	})
 	r.p("Compared day by day with no halts, the worst trade changed by %+.0f ± %.0f bp with a visible auction price and %+.0f ± %.0f bp with a hidden one.\n",
 		seen.Mean, seen.Err, blind.Mean, blind.Err)
-	r.p("Halts ended %s bp below the true value on average when traders could see the auction price, and %s bp below it when they could not. Without that price they have only the last trade to go by, and that was made in the crash.\n",
+	r.p("Halts ended %s bp below the true value on average when traders could see the auction price, and %s bp below it when they could not. Without that price, everyone but the value traders has only the last trade to go by, and that was made in the crash.\n",
 		show("%.0f", reopen("flash-crash")), show("%.0f", reopen("flash-crash-blind-halt")))
 	svg, err := crashChart()
 	if err != nil {
@@ -200,10 +206,9 @@ func (r *report) crash() error {
 	r.p("**%s**\n", stayVerdict(grid))
 	r.p("%s", table)
 	held := func(days []sim.Metrics) string {
-		e := Average(days, func(m sim.Metrics) float64 { return float64(Group(m, sim.KindMaker).Peak) })
-		return format.Thousands(int64(math.Round(e.Mean)))
+		return whole(Average(days, func(m sim.Metrics) float64 { return float64(Group(m, sim.KindMaker).Peak) }).Mean)
 	}
-	r.p("Makers who stay buy from the seller until they may not hold any more. Then they undercut each other to pass the shares on, and the price falls with them. In an average crash without halts, the four of them together held %s shares at the worst moment if they never stepped away, and %s if they stepped away as usual. Their limit is 48,000.\n",
+	r.p("Makers who stay buy from the seller until they may not hold any more. Then they undercut each other to pass the shares on, and the price falls with them. In an average crash without halts, the four of them together held up to %s shares if they never stepped away, and up to %s if they stepped away as usual. Their limit is 48,000.\n",
 		held(grid[3][0]), held(grid[1][0]))
 	return nil
 }
@@ -301,7 +306,7 @@ func (r *report) makers() error {
 	bars := chart.Bars{
 		Title:    "Market makers must react to their customers, but not too much",
 		Subtitle: fmt.Sprintf("Profit per day of the four market makers together, by how strongly they react to trades. %d days, ± one standard error.", r.seeds),
-		Label:    func(v float64) string { return format.Thousands(int64(math.Round(v))) },
+		Label:    whole,
 	}
 	for _, x := range times {
 		label, days := strengthName(x), r.runs["normal"]
@@ -375,7 +380,7 @@ func (r *report) profits() error {
 	bars := chart.Bars{
 		Title:    "Average profit per day by type of trader",
 		Subtitle: fmt.Sprintf("Normal scenario, %d days. The line across each bar is ± one standard error.", r.seeds),
-		Label:    func(v float64) string { return format.Thousands(int64(math.Round(v))) },
+		Label:    whole,
 	}
 	add := func(name string, f func(sim.Metrics) float64) {
 		e := Average(r.runs["normal"], f)
@@ -408,7 +413,7 @@ func (r *report) habits() error {
 		{"Autocorrelation of return size, lags 1 to 10", "%.2f", func(m sim.Metrics) float64 { return m.AbsReturnACF }},
 		{"Autocorrelation of trade direction, lags 1 to 10", "%.2f", func(m sim.Metrics) float64 { return m.SignACF }},
 	})
-	r.p("Three habits show up: large moves are more common than a bell curve allows (excess kurtosis above 0), quiet and busy spells cluster, and buys tend to follow buys. One does not: returns should be close to unpredictable, but here a move tends to continue for some seconds. The next section looks for the reason.\n")
+	r.p("Three habits show up: large moves are more common than a bell curve allows (excess kurtosis above 0), quiet and busy spells cluster, and buys tend to follow buys. The last two are weak, though: an autocorrelation of 1 is a perfect link, and 0 is none. One habit is missing: returns should be close to unpredictable, but here a move tends to continue for some seconds. The next section looks for the reason.\n")
 	svg, err := dayChart()
 	if err != nil {
 		return err
@@ -531,7 +536,7 @@ func crashChart() (string, error) {
 			return "", err
 		}
 		from, to := cfg.CrashAt-40, cfg.CrashAt+320
-		l.X0 = float64(from)
+		l.X0 = float64(from + 1) // the first reading of the day is at second 1
 		cfg.Seconds = to + cfg.CloseAuction + 1
 		s, err := Run(cfg, nil)
 		if err != nil {
@@ -561,7 +566,8 @@ func dayChart() (string, error) {
 		return "", err
 	}
 	var price, value []float64
-	for i := cfg.OpenAuction; i < len(s.Recorder.Mids)-cfg.CloseAuction; i += 60 {
+	// The first reading of the day is at second 1.
+	for i := cfg.OpenAuction - 1; i < len(s.Recorder.Mids)-cfg.CloseAuction; i += 60 {
 		price = append(price, s.Recorder.Mids[i]/100)
 		value = append(value, s.Recorder.Values[i]/100)
 	}

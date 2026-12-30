@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"os"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -270,6 +272,71 @@ func TestSnapshotIsJSON(t *testing.T) {
 	for _, name := range names {
 		if _, err := json.Marshal(open(t, name).Snapshot(30, 90)); err != nil {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// The page about the API must describe every field and every request.
+func TestAPIPageIsComplete(t *testing.T) {
+	page, err := os.ReadFile("../docs/api.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A market with something in every field.
+	m := open(t, "normal")
+	m.must(t, order("buy", "market", 500, 0))
+	m.must(t, order("buy", "limit", 100, m.Snapshot(30, 1).Bids[0].Price))
+	m.must(t, pieces("sell", 5_000, 60, true))
+	m.play(t, 10)
+	text, err := json.Marshal(m.Snapshot(30, 90))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snapshot any
+	if err := json.Unmarshal(text, &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	missing := map[string]bool{}
+	described := func(name string) bool { // as `name` or as `you.name`
+		return strings.Contains(string(page), "`"+name+"`") || strings.Contains(string(page), "."+name+"`")
+	}
+	var visit func(any)
+	visit = func(v any) {
+		switch v := v.(type) {
+		case map[string]any:
+			for name, inner := range v {
+				missing[name] = missing[name] || !described(name)
+				visit(inner)
+			}
+		case []any:
+			for _, inner := range v {
+				visit(inner)
+			}
+		}
+	}
+	visit(snapshot)
+	request := reflect.TypeFor[Request]()
+	for i := range request.NumField() {
+		name := request.Field(i).Tag.Get("json")
+		missing[name] = missing[name] || !described(name)
+	}
+	for name, yes := range missing {
+		if yes {
+			t.Errorf("the page does not describe %q", name)
+		}
+	}
+
+	code, err := os.ReadFile("live.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ops := regexp.MustCompile(`\n\tcase "([a-z-]+)":`).FindAllStringSubmatch(string(code), -1)
+	if len(ops) < 11 {
+		t.Fatalf("found only %d requests in the code", len(ops))
+	}
+	for _, op := range ops {
+		if !strings.Contains(string(page), "\n| `"+op[1]+"` |") {
+			t.Errorf("the page does not describe the request %q", op[1])
 		}
 	}
 }

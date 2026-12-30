@@ -31,7 +31,7 @@ Then open <http://127.0.0.1:8080>.
 ## What is inside
 
 - **A matching engine.** It handles limit, market, stop, stop-limit and iceberg orders, opening and
-  closing auctions, and trading halts. It takes about 12 million orders and cancellations a second on
+  closing auctions, and trading halts. It takes about 10 million orders and cancellations a second on
   one processor core.
 - **Traders with different goals.** Market makers earn the spread, value traders know roughly what the
   share is worth, momentum traders follow the price, institutions work large orders, and noise traders
@@ -61,13 +61,13 @@ averages over 40 simulated days, ± one standard error:
 ![The price during the same crash under each set of rules](docs/images/crash.svg)
 
 In this market halts made the crash much shallower, but only when traders could see the auction price
-forming. With that price hidden, all they had to go by was the last trade, which was made in the crash.
-So the auctions reopened too low, and the price fell further than with no halts at all.
+forming. With that price hidden, most of them had only the last trade to go by, and that was made in the
+crash. So the auctions reopened too low, and the price fell further than with no halts at all.
 
 There are two limits to this. Halts only matter in a real rush: when the same shares were sold at half the
-speed, the worst trade was about 1.5% below the true value under all three sets of rules. And how much a
-hidden price hurts depends on how soon the market makers step away, as [the full results](docs/results.md)
-show.
+speed, the worst trade was about 1.5% below the true value under all three sets of rules. And halts with a
+hidden price are not always worse than none. If market makers stay longer than usual while the price falls,
+even those halts help, as [the full results](docs/results.md) show.
 
 ## What does it cost to buy a lot of shares?
 
@@ -83,8 +83,9 @@ purchase. Here each day is simply played twice. Averages over 40 days, ± one st
 | 20 minutes | 0.082% ± 0.002 |
 | 60 minutes | 0.045% ± 0.001 |
 
-So patience pays. But in an hour the price also moves by itself, for better or worse, and typically 11
-times as far as the slow purchase cost. Trading slowly swaps a sure cost for a gamble.
+So patience pays. But the price also moves by itself in that hour. For better or worse, that typically
+changed the average price by 11 times what the slow purchase cost. Trading slowly swaps a sure cost for a
+gamble.
 
 You can try it in the live view. Here 50,000 shares were bought in the five minutes after 0:15, and the
 dotted line is the price without that purchase:
@@ -108,7 +109,7 @@ it, and by then the gap between the buying and the selling price was 2.6 times a
 [The full results](docs/results.md) also cover how strongly market makers should react to their
 customers, who makes money, and where the simulated prices behave like real ones and where they do not.
 
-All of this is about simulated traders whose settings I tuned by hand, and the crash was sized to set
+All of this is about simulated traders whose settings were tuned by hand, and the crash was sized to set
 off the halts. So it shows how these mechanisms can work, not how much they matter in a real market.
 
 ## Would your strategy make money?
@@ -142,7 +143,7 @@ because by then it is chasing its own footprints. Recorded prices could not have
 | Command | What it does |
 |---|---|
 | `go run ./cmd/exchange serve` | Opens the live market. `--scenario` and `--seed` choose the day |
-| `go run ./cmd/exchange run` | Plays one trading day and prints a summary, in about two seconds |
+| `go run ./cmd/exchange run` | Plays one trading day and prints a summary, in a second or two |
 | `go run ./cmd/exchange compare normal thin` | Compares setups over ten days each |
 | `go run ./cmd/exchange run --journal day.jsonl.gz` | Records every order of a day |
 | `go run ./cmd/exchange replay day.jsonl.gz` | Replays it and checks that every event is the same |
@@ -184,6 +185,8 @@ is a small market maker that does this.
   produce exactly the same events. A fuzzer keeps looking for orders that make them differ.
 - Tests check after every command that positions add up to zero and that no money appears or
   disappears.
+- A plain list of a day's trades is kept as well, and every measurement is worked out from it a second
+  time.
 - Every push rebuilds the [results page](docs/results.md) from nothing, and fails if one character
   differs from the published one. It also runs every command in the
   [strategy guide](docs/your-own-strategy.md) again and compares the output.

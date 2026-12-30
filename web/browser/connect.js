@@ -27,14 +27,18 @@ export function connect(view, onSnapshot, onStatus) {
     const program = await load(onStatus);
     onStatus("Opening the market…");
     const { instance } = await WebAssembly.instantiate(program, go.importObject);
-    go.run(instance); // sets globalThis.exchange, then waits for calls
+    const stopped = go.run(instance); // sets globalThis.exchange, then waits for calls
     let last = performance.now();
-    setInterval(() => {
+    const clock = setInterval(() => {
       const now = performance.now();
       globalThis.exchange.advance((now - last) / 1000);
       last = now;
       if (!document.hidden) show();
     }, FRAME);
+    stopped.then(() => { // it never should
+      clearInterval(clock);
+      onStatus("The market broke down. Reload the page to open a new one.");
+    });
     onStatus("");
     ready();
   }

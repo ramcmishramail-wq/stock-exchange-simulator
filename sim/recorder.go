@@ -187,8 +187,8 @@ type KindMetrics struct {
 	Volume   int64   `json:"volume"`
 
 	// Only from a Recorder.
-	Passive float64 `json:"passive"` // share of volume traded by resting orders
-	Peak    int64   `json:"peak"`    // the largest position the group held together, long or short
+	Passive float64 `json:"passive,omitempty"` // share of volume traded by resting orders
+	Peak    int64   `json:"peak,omitempty"`    // the largest position the group held together, long or short
 }
 
 // Metrics computes the summary. The final price values open positions.

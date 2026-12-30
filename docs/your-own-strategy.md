@@ -48,8 +48,9 @@ Profit per share    -0.58 ticks
 Largest position    500 shares
 ```
 
-It loses money every day. Its guesses are better than a coin toss, but every trade costs half the gap
-between the best prices plus a fee, and the guesses are not worth that much.
+It loses money every day. Its guesses are better than a coin toss: after a move of two ticks or more, the
+next move goes the same way 61% of the time. But every trade costs half the gap between the best prices
+plus a fee, and the guesses are not worth that much.
 
 ## Trade less
 
@@ -100,9 +101,11 @@ Profit per share    -5.50 ticks
 Largest position    20000 shares
 ```
 
-Buying 20,000 shares at once moves the price by about 100 ticks, and the strategy takes that for the
-next trend. It buys, watches the price rise, sells, watches it fall, and chases its own footprints up and
-down all day. Recorded prices could never show this, because they do not react.
+In a quiet market a single purchase of that size moves the price by about 10 ticks. But this strategy
+trades again before the others have recovered, and then each of its trades pushes the price by about 59
+ticks. It takes that for the next trend. So it buys, watches the price rise, sells, watches it fall, and
+chases its own footprints up and down all day. Recorded prices could never show this, because they do not
+react.
 
 ## Meet a faster trader
 

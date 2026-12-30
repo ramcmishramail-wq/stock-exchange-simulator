@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"math/rand/v2"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -86,6 +87,33 @@ func TestJournalCutShort(t *testing.T) {
 	}
 	if _, err := journal.Replay(strings.NewReader(`{"format":"something else"}`), nil); err == nil {
 		t.Fatal("a file that is not a journal was accepted")
+	}
+}
+
+// A field that the digest left out could change without anyone noticing.
+func TestDigestCoversEveryField(t *testing.T) {
+	digest := func(e engine.Event) string {
+		d := journal.NewDigest()
+		d.Add([]engine.Event{e})
+		return d.String()
+	}
+	seen := map[string]string{digest(engine.Event{}): "nothing"}
+	fields := reflect.TypeFor[engine.Event]()
+	for i := range fields.NumField() {
+		var e engine.Event
+		switch v := reflect.ValueOf(&e).Elem().Field(i); {
+		case v.CanInt():
+			v.SetInt(1)
+		case v.CanUint():
+			v.SetUint(1)
+		default:
+			t.Fatalf("this test does not know how to change %s", fields.Field(i).Name)
+		}
+		d := digest(e)
+		if other, ok := seen[d]; ok {
+			t.Errorf("changing %s gives the same digest as changing %s", fields.Field(i).Name, other)
+		}
+		seen[d] = fields.Field(i).Name
 	}
 }
 

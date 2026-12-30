@@ -4,6 +4,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -62,7 +63,6 @@ func run(args []string, out io.Writer) error {
 	fs.Parse(args)
 
 	join := func(c *sim.Config) {
-		c.Seed += *skip
 		c.Extra = append(c.Extra, sim.Group{
 			Kind: name, Count: 1, Limit: 100_000,
 			New: func(t *sim.Trader) sim.Strategy {
@@ -71,7 +71,7 @@ func run(args []string, out io.Writer) error {
 		})
 	}
 	if *watch {
-		cfg, err := sim.NewConfig(*scenario, 1)
+		cfg, err := sim.NewConfig(*scenario, *skip+1)
 		if err != nil {
 			return err
 		}
@@ -83,7 +83,10 @@ func run(args []string, out io.Writer) error {
 		return web.Serve(ln, live.New(cfg, nil), out)
 	}
 
-	results, err := experiment.Repeat(*scenario, *days, sim.DaySeconds, join)
+	if *days < 1 {
+		return errors.New("play at least one day")
+	}
+	results, err := experiment.Repeat(*scenario, *skip, *days, sim.DaySeconds, join)
 	if err != nil {
 		return err
 	}

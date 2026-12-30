@@ -2,7 +2,9 @@ package sim
 
 import (
 	"bytes"
+	"fmt"
 	"math"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -259,6 +261,165 @@ func TestDump(t *testing.T) {
 		}
 	}
 	t.Fatal("no seller appeared")
+}
+
+// Once, market makers never stepped away in a crash, because the setting for it
+// was never filled in. So every setting must be filled in, and must matter.
+func TestEverySettingIsFilledInAndMatters(t *testing.T) {
+	offOnPurpose := []string{"BlindAuctions", "Fast"}
+	base := config(t, "flash-crash", 1, hour)
+	result := func(c Config) string {
+		s, m := play(t, c)
+		return fmt.Sprint(s.Venue.Digest(), m)
+	}
+	want := result(base)
+	var visit func(name string, field func(*Config) reflect.Value)
+	visit = func(name string, field func(*Config) reflect.Value) {
+		v := field(&base)
+		if v.Kind() == reflect.Struct {
+			for i := range v.NumField() {
+				visit(name+v.Type().Field(i).Name, func(c *Config) reflect.Value { return field(c).Field(i) })
+			}
+			return
+		}
+		if name == "Scenario" || name == "Extra" { // a name, and other people's traders
+			return
+		}
+		if v.IsZero() && !slices.Contains(offOnPurpose, name) {
+			t.Errorf("%s is not filled in", name)
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			changed := base
+			switch v := field(&changed); v.Kind() {
+			case reflect.Bool:
+				v.SetBool(!v.Bool())
+			case reflect.Int, reflect.Int64:
+				v.SetInt(2*v.Int() + 1)
+			case reflect.Uint64:
+				v.SetUint(2*v.Uint() + 1)
+			case reflect.Float64:
+				v.SetFloat(10 * v.Float())
+			default:
+				t.Fatalf("this test does not know how to change a %s", v.Kind())
+			}
+			if result(changed) == want {
+				t.Error("changing it changed nothing")
+			}
+		})
+	}
+	visit("", func(c *Config) reflect.Value { return reflect.ValueOf(c).Elem() })
+}
+
+// The price band is centred on the average trade price of the last five minutes.
+func TestPriceBandFollowsTheMarket(t *testing.T) {
+	s := New(config(t, "busy", 2, 0), nil)
+	type trade struct {
+		second     int64
+		value, qty float64
+	}
+	var trades []trade
+	s.Venue.Listen(func(events []engine.Event) {
+		for _, e := range events {
+			if e.Kind == engine.Traded {
+				trades = append(trades, trade{s.Second(), float64(e.Price * e.Qty), float64(e.Qty)})
+			}
+			if e.Kind == engine.PhaseChanged {
+				trades = nil // the band starts afresh after an auction
+			}
+		}
+	})
+	moved := 0
+	for s.Second() < hour {
+		var value, qty float64
+		now := (s.step + 1) / StepsPerSecond
+		for _, x := range trades {
+			if x.second >= now-300 {
+				value, qty = value+x.value, qty+x.qty
+			}
+		}
+		before := s.Venue.Engine.Reference()
+		s.Step()
+		after := s.Venue.Engine.Reference()
+		if s.step%(30*StepsPerSecond) != 0 || qty == 0 || s.auction() {
+			if after != before && len(trades) > 0 && s.Second() > int64(s.Config.OpenAuction) {
+				t.Fatalf("the reference price moved from %d to %d at %v seconds", before, after, float64(s.step)/StepsPerSecond)
+			}
+			continue
+		}
+		if math.Abs(float64(after)-value/qty) > 1 {
+			t.Fatalf("at second %d the reference price is %d, but the average trade price %.1f", s.Second(), after, value/qty)
+		}
+		if after != before {
+			moved++
+		}
+	}
+	if moved < 50 {
+		t.Errorf("the reference price moved only %d times in an hour", moved)
+	}
+}
+
+// The countdown on screen must be right for every auction: the opening, a halt,
+// and a halt that is still going on when the closing auction begins.
+func TestAuctionCountdown(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		trades int  // seconds of trading after the crash begins
+		few    bool // whether the opening and one more auction are all there is
+	}{{"halts, then a normal close", 1200, false}, {"a halt runs into the close", 40, true}} {
+		cfg := config(t, "flash-crash", 1, 0)
+		cfg.Seconds = cfg.CrashAt + c.trades + cfg.CloseAuction
+		s := New(cfg, nil)
+		var steps, says []int64 // when an auction was running, and the countdown then
+		var ends []int64        // the step at which each auction ended
+		running := s.auction()
+		for s.Step() {
+			if s.auction() {
+				steps, says = append(steps, s.step), append(says, s.AuctionEndsIn())
+			} else if s.AuctionEndsIn() != 0 {
+				t.Fatalf("%s: a countdown without an auction at %d seconds", c.name, s.Second())
+			}
+			if running && !s.auction() {
+				ends = append(ends, s.step)
+			}
+			running = s.auction()
+		}
+		ends = append(ends, int64(cfg.Seconds)*StepsPerSecond)
+		if c.few != (len(ends) == 2) {
+			t.Fatalf("%s: %d auctions, so this tests something else", c.name, len(ends))
+		}
+		for i, step := range steps {
+			end := ends[slices.IndexFunc(ends, func(end int64) bool { return end > step })]
+			if left := float64(end-step) / StepsPerSecond; math.Abs(float64(says[i])-left) > 1 {
+				t.Fatalf("%s: at %.1f seconds the countdown says %d, but %.1f are left", c.name, float64(step)/StepsPerSecond, says[i], left)
+			}
+		}
+	}
+}
+
+func TestDayEndsWithAnAuction(t *testing.T) {
+	s := New(config(t, "normal", 2, hour), nil)
+	var last []engine.Event
+	s.Venue.Listen(func(events []engine.Event) {
+		if slices.ContainsFunc(events, func(e engine.Event) bool { return e.Kind == engine.Traded }) {
+			last = slices.Clone(events)
+		}
+	})
+	for s.Step() {
+	}
+	trades := 0
+	for _, e := range last {
+		if e.Kind != engine.Traded {
+			continue
+		}
+		trades++
+		if e.Aggressor != engine.None || e.Price != s.Mark() {
+			t.Fatalf("the last trades were %+v, and the closing price is %d", e, s.Mark())
+		}
+	}
+	if trades < 2 || s.Second() != hour {
+		t.Errorf("%d trades in the closing auction, at second %d", trades, s.Second())
+	}
 }
 
 func TestUnknownScenario(t *testing.T) {

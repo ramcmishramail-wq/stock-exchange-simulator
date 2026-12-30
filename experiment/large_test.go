@@ -78,7 +78,7 @@ func TestRatio(t *testing.T) {
 func TestLargeOrderVerdicts(t *testing.T) {
 	for _, c := range []struct{ got, want string }{
 		{hurryVerdict(Estimate{50, 2}, Estimate{4, 0.1}, Estimate{-46, 2}, 40),
-			"Taking an hour cost 92% less than buying as fast as possible. But in that hour the price also moves by itself, for better or worse, and typically 10 times as far as what the slow order cost."},
+			"Taking an hour cost 92% less than buying as fast as possible. But the price also moves by itself in that hour. For better or worse, that typically changed the average price by 10 times what the slow order cost."},
 		{hurryVerdict(Estimate{50, 2}, Estimate{25, 1}, Estimate{-25, 2}, 40), "Taking an hour cost 50% less than buying as fast as possible."},
 		{hurryVerdict(Estimate{5, 2}, Estimate{4, 2}, Estimate{-1, 2}, 40), "Taking an hour was no cheaper than buying as fast as possible."},
 		{fadeVerdict(Estimate{9, 1}, Estimate{2, 1}), "When the order over 20 minutes ended, it had pushed the price up by 9.0 ± 1.0 bp. An hour later nothing clear was left of that (2.0 ± 1.0 bp)."},

@@ -86,7 +86,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--action); v
 
 form { display: grid; gap: 10px; margin-top: 10px; }
 #reset { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; align-items: end; }
-#reset .hint { grid-column: 1 / -1; }
+#reset p { grid-column: 1 / -1; }
 .about { margin-top: 14px; }
 a { color: var(--ink); text-underline-offset: 3px; }
 a:hover { color: var(--you); }
@@ -101,8 +101,8 @@ summary { cursor: pointer; color: var(--soft); font-size: 14px; padding: 4px 0; 
 #send { font-weight: 600; color: #06102b; min-height: 44px; border: 0; }
 #send.buy { background: var(--buy); }
 #send.sell { background: var(--sell); }
-#error { color: var(--you); font-size: 14px; }
-#error:empty { display: none; }
+.error { color: var(--you); font-size: 14px; }
+.error:empty { display: none; }
 
 table { width: 100%; border-collapse: collapse; margin-top: 8px; font-variant-numeric: tabular-nums; font-size: 14px; }
 th { font-weight: 400; color: var(--soft); font-size: 13px; text-align: right; padding: 2px 0; }

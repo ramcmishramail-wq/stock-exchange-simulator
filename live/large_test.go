@@ -94,6 +94,34 @@ func TestStopLargeOrder(t *testing.T) {
 	}
 }
 
+// Other orders must leave a large order the room that it still needs, or it would
+// never finish.
+func TestLargeOrderKeepsItsRoom(t *testing.T) {
+	for _, patient := range []bool{false, true} {
+		m := open(t, "normal")
+		m.must(t, pieces("buy", 40_000, 300, patient))
+		m.play(t, 100)
+		done := m.large.Done
+		if done == 0 {
+			t.Fatal("nothing was bought yet")
+		}
+		// 50,000 is the limit, so 10,000 are left whatever the large order has done.
+		if err := m.Do(order("buy", "limit", 10_001, 9_000)); err == nil || !strings.Contains(err.Error(), "limit of 50,000") {
+			t.Errorf("patient %v: got %v, want an error about the limit", patient, err)
+		}
+		m.must(t, order("buy", "limit", 6_000, 9_000))
+		m.must(t, order("buy", "market", 4_000, 0))
+		if err := m.Do(order("buy", "stop", 1, 0).at(20_000)); err == nil {
+			t.Errorf("patient %v: an order past the limit was accepted", patient)
+		}
+		m.must(t, order("sell", "limit", 50_000, 11_000)) // the other side has its own room
+		m.play(t, 210)
+		if s := m.Snapshot(30, 60); s.You.Large != nil || s.You.Position != 44_000 {
+			t.Errorf("patient %v: at the end the large order is %+v and the position %d", patient, s.You.Large, s.You.Position)
+		}
+	}
+}
+
 func TestLargeOrderResult(t *testing.T) {
 	m := open(t, "normal")
 	for _, c := range []struct {

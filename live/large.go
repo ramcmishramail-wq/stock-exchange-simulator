@@ -8,6 +8,7 @@ import (
 	"github.com/ramcmishramail-wq/stock-exchange-simulator/algo"
 	"github.com/ramcmishramail-wq/stock-exchange-simulator/engine"
 	"github.com/ramcmishramail-wq/stock-exchange-simulator/internal/format"
+	"github.com/ramcmishramail-wq/stock-exchange-simulator/sim"
 )
 
 const maxLarge = 4 * 3600 // the longest a large order may take, in seconds
@@ -69,6 +70,17 @@ func (m *Market) withLarge(do func()) {
 		m.large = nil
 		m.say(l.result())
 	}
+}
+
+// claims is how many more shares a large order needs room for on one side. Without
+// this, other orders could take up its room, and it would never finish. The piece
+// that waits in the book has its room already.
+func (l *large) claims(you *sim.Trader, side engine.Side) int64 {
+	if l == nil || l.Side != side {
+		return 0
+	}
+	waiting, _ := you.Order(l.piece)
+	return l.Shares - l.Done - waiting.Qty
 }
 
 // owns reports whether one of your orders is a piece of the large one.

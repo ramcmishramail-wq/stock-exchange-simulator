@@ -79,9 +79,10 @@ engine, counts working orders as if they had all traded.
 
 ## The journal
 
-With `--journal`, every command is written to a file before it is applied, and the file ends with a
-SHA-256 digest of all events. `exchange replay` feeds the commands to a new engine and compares the
-digests, so a change to the engine that alters a single event is noticed.
+With `--journal`, every command is written to a file, and the file ends with a SHA-256 digest of all
+events. `exchange replay` feeds the commands to a new engine and compares the digests, so a change to the
+engine that alters a single event is noticed. A journal that was cut short, by a power failure for example,
+can be replayed as far as it goes.
 
 Replaying a journal gives the same result on any computer, because it only uses whole numbers. The
 simulated traders use floating point, so the same seed gives the same day on the same kind of
@@ -113,8 +114,8 @@ shares falls due every second:
 
 - **An impatient order** takes what is due at once, at the best price on the other side.
 - **A patient order** waits at the best price on its own side, with up to a minute's worth of shares more
-  than are due. It keeps its place in the queue for as long as that is the best price. Only what is more
-  than a minute late is taken from the other side.
+  than are due. It keeps its place in the queue for as long as that is the best price and at least half of
+  what should be waiting is still there. Only what is more than a minute late is taken from the other side.
 
 Both wait while an auction runs, and both trade whatever is left when their time is up.
 [The results](results.md#what-does-it-cost-to-buy-a-lot-of-shares) show what this saves.

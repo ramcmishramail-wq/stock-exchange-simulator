@@ -11,7 +11,8 @@ go run ./cmd/exchange serve   # in one terminal
 go run ./examples/bot         # in another
 ```
 
-Prices are whole ticks of 0.01, so 9,995 means 99.95. Times are seconds since the session began.
+Prices are ticks of 0.01, so 9,995 means 99.95. Profits and fees are in the currency itself, so 1 is as
+much as 100 ticks. Times are seconds since the session began.
 
 ## Reading the market
 
@@ -20,27 +21,34 @@ Prices are whole ticks of 0.01, so 9,995 means 99.95. Times are seconds since th
 | `GET /api/state` | The market now, as JSON |
 | `GET /api/stream` | The same, ten times a second, as server-sent events |
 
-Both accept `bar`, the length of a candle in seconds, and `count`, the number of candles.
-
-The main fields of the answer:
+Both accept `bar`, the length of a candle in seconds (a multiple of 5; without it, 30), and `count`, the
+number of candles (at most 500; without it, 90).
 
 | Field | Meaning |
 |---|---|
 | `time`, `last`, `volume` | Seconds elapsed, last trade price, shares traded |
+| `start` | The closing price of the day before |
+| `scenario`, `seed` | Which market this is |
+| `speed`, `paused` | Simulated seconds per real second, and whether the clock stands still |
 | `auction`, `halted`, `ends_in` | Whether an auction is running, whether a halt caused it, and the seconds left |
-| `indicative`, `blind` | Price and size the running auction would trade now, and whether they are kept secret |
-| `bids`, `asks` | The 12 best prices on each side, best first: `price`, `qty`, `orders`, and `yours` |
+| `indicative`, `blind` | The `price` and `qty` that the running auction would trade now, with the `imbalance` (shares wanted minus shares offered), and whether they are kept secret |
+| `band_low`, `band_high`, `halts` | The prices beyond which trading halts, or 0 if it never does, and the number of halts so far |
+| `bids`, `asks` | The 12 best prices on each side, best first: `price`, `qty`, the number of `orders`, and how many shares are `yours` |
 | `bars` | Candles, oldest first: `t` time, `o` `h` `l` `c` prices, `v` volume, `x` true value, and once you have placed an order `w`, the price without you |
-| `heat` | How many shares were waiting at each price at the end of each candle. [`live.Heat`](../live/live.go) explains the format |
-| `tape` | The latest trades, newest first |
-| `you` | Your `position`, average `entry`, `profit`, `fees`, position `limit`, working `orders` and `large` order |
+| `heat` | How many shares were waiting at each price at the end of each candle: `low`, `step`, `rows`, `most` and `cells`. [`live.Heat`](../live/live.go) explains the format |
+| `tape` | The latest trades, newest first: `id`, `t` time, `p` price, `q` shares, `s` who traded at once (`buy` or `sell`, or `none` in an auction), and `y` if you took part |
+| `notes` | What happened to your orders, newest first: `id`, `t` time and `text` |
+| `kinds` | For each `kind` of trader: the number of `traders`, and their `position`, `profit`, `fees` paid and `volume` |
+| `fees` | What the exchange has earned |
+| `you` | Your `position`, average `entry` price, `profit`, `fees` paid, position `limit`, working `orders` and `large` order |
+| `you.orders` | The `id`, `side`, `type`, `price`, `stop` price and open `qty` of each |
+| `you.large` | Its `side`, `qty`, the shares `done`, their `average` price and the seconds left (`ends_in`), or null if there is none |
 | `you.without` | The last price in [the same market without your orders](how-it-works.md#the-market-without-you), or 0 if you have not placed any |
-| `kinds` | Position, profit, fees and shares traded of each type of trader |
 
 ## Doing something
 
 Send JSON to `POST /api/do`. The answer is `{}`, or `{"error": "..."}` with status 422 if the market
-refused and 400 if the request could not be read.
+refused and 400 if the request could not be read. How an order went is in `notes`.
 
 | `op` | Other fields | Effect |
 |---|---|---|

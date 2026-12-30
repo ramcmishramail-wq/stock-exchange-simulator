@@ -38,6 +38,26 @@ func TestRunThenReplay(t *testing.T) {
 	}
 }
 
+// A computer may lose power while it records.
+func TestReplayOfAJournalCutShort(t *testing.T) {
+	for _, file := range []string{"day.jsonl", "day.jsonl.gz"} {
+		path := filepath.Join(t.TempDir(), file)
+		if _, err := call(t, "run", "--minutes", "5", "--journal", path); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Truncate(path, info.Size()/2); err != nil {
+			t.Fatal(err)
+		}
+		if text, err := call(t, "replay", path); err != nil || !strings.Contains(text, "was cut short") || strings.HasPrefix(text, "Replayed 0 ") {
+			t.Errorf("%s: %v\n%s", file, err, text)
+		}
+	}
+}
+
 func TestReplayNoticesAnEditedJournal(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "day.jsonl")
 	if _, err := call(t, "run", "--minutes", "5", "--journal", path); err != nil {
@@ -84,10 +104,24 @@ func TestCompare(t *testing.T) {
 	}
 }
 
+func TestARefusedDayLeavesOldJournalsAlone(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "day.jsonl")
+	if err := os.WriteFile(path, []byte("yesterday"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := call(t, "run", "--minutes", "1", "--journal", path); err == nil {
+		t.Fatal("a day of one minute was accepted")
+	}
+	if b, _ := os.ReadFile(path); string(b) != "yesterday" {
+		t.Error("the journal of another day was overwritten")
+	}
+}
+
 func TestBadArguments(t *testing.T) {
 	for _, args := range [][]string{
 		{"run", "--scenario", "nope"},
 		{"run", "--minutes", "1"},
+		{"run", "--minutes", "20", "--scenario", "flash-crash"}, // over before the crash begins
 		{"run", "extra"},
 		{"compare", "nope"},
 		{"compare", "--days", "0"},

@@ -101,8 +101,8 @@ func (j *Writer) write(v any) {
 	}
 }
 
-// Command records one command. Record it before applying it, so that a journal
-// cut short by a crash is never missing something the engine already did.
+// Command records one command. Lines are buffered, so a program that is killed
+// loses the last few. What it did write can still be replayed.
 func (j *Writer) Command(c engine.Command) {
 	j.commands++
 	j.write(c)

@@ -152,7 +152,8 @@ func (m *Market) observe(events []engine.Event) {
 		}
 		b.High, b.Low, b.Close = max(b.High, e.Price), min(b.Low, e.Price), e.Price
 		b.Volume += e.Qty
-		// Fills of one order at one price print as one trade.
+		// Whatever one order sets off at one price prints as one trade. So does a
+		// whole auction.
 		id, _ := yours(e)
 		p := Print{Time: now, Price: e.Price, Qty: e.Qty, Side: e.Aggressor.String(), Yours: id != 0}
 		if n := len(m.tape); n > 0 && i > 0 && m.tape[n-1].Price == p.Price && m.tape[n-1].Side == p.Side && m.tape[n-1].Time == now && m.tape[n-1].Yours == p.Yours {
@@ -559,6 +560,9 @@ func (m *Market) order(r Request) error {
 	tif, err := parseName(r.TIF, engine.GTC, engine.IOC, engine.FOK)
 	if err != nil {
 		return err
+	}
+	if r.Qty > 0 && r.Qty > m.sim.You().Room(side)-m.large.claims(m.sim.You(), side) {
+		return m.pastLimit()
 	}
 	return m.submit(engine.Command{
 		Owner: sim.You, Side: side, Type: typ, TIF: tif, Qty: r.Qty,

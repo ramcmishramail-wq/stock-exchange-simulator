@@ -2,7 +2,7 @@
 package experiment
 
 import (
-	"errors"
+	"fmt"
 	"math"
 	"runtime"
 	"sync"
@@ -20,6 +20,9 @@ type Session struct {
 
 // Run plays a session to the close. j may be nil.
 func Run(cfg sim.Config, j *journal.Writer) (Session, error) {
+	if err := Check(cfg); err != nil {
+		return Session{}, err
+	}
 	s := sim.New(cfg, j)
 	r := sim.Record(s)
 	for s.Step() {
@@ -34,13 +37,26 @@ func Run(cfg sim.Config, j *journal.Writer) (Session, error) {
 	return Session{r.Metrics(), r, s.Venue.Digest().String()}, nil
 }
 
-// Repeat runs a scenario with seeds 1 to n, in parallel. change, if not nil,
-// adjusts the settings first. Results are in seed order and do not depend on how
-// many processors there are.
-func Repeat(scenario string, n, seconds int, change func(*sim.Config)) ([]sim.Metrics, error) {
+// Check refuses a day that would be over before its auctions or its crash.
+func Check(cfg sim.Config) error {
+	minutes := func(seconds int) int { return (seconds + 59) / 60 }
+	if least := cfg.OpenAuction + cfg.CloseAuction + 60; cfg.Seconds < least {
+		return fmt.Errorf("a day needs at least %d minutes, for its opening and closing auctions", minutes(least))
+	}
+	if least := cfg.CrashAt + 300 + cfg.CloseAuction; cfg.CrashShares > 0 && cfg.Seconds < least {
+		return fmt.Errorf("the crash on day %d begins after %d minutes, so that day needs at least %d minutes", cfg.Seed, cfg.CrashAt/60, minutes(least))
+	}
+	return nil
+}
+
+// Repeat plays n days of a scenario in parallel, after leaving out the first few.
+// The seeds are skip+1 to skip+n. change, if not nil, adjusts the settings of each
+// day first. Results are in seed order and do not depend on how many processors
+// there are.
+func Repeat(scenario string, skip uint64, n, seconds int, change func(*sim.Config)) ([]sim.Metrics, error) {
 	out := make([]sim.Metrics, n)
 	return out, each(n, func(i int) error {
-		cfg, err := sim.NewConfig(scenario, uint64(i+1))
+		cfg, err := sim.NewConfig(scenario, skip+uint64(i+1))
 		if err != nil {
 			return err
 		}
@@ -54,7 +70,8 @@ func Repeat(scenario string, n, seconds int, change func(*sim.Config)) ([]sim.Me
 	})
 }
 
-// each calls f with every number below n, on all processors.
+// each calls f with every number below n, on all processors. If some calls fail, it
+// returns the error of the lowest number.
 func each(n int, f func(i int) error) error {
 	errs := make([]error, n)
 	slots := make(chan struct{}, runtime.GOMAXPROCS(0))
@@ -67,7 +84,12 @@ func each(n int, f func(i int) error) error {
 		})
 	}
 	wg.Wait()
-	return errors.Join(errs...)
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Estimate is an average with its standard error.

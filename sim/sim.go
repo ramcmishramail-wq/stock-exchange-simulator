@@ -166,11 +166,21 @@ func (s *Sim) moveValue() {
 	}
 }
 
+// close returns the steps at which the closing auction begins and the session ends,
+// or zeros if it runs for ever.
+func (s *Sim) close() (begins, ends int64) {
+	ends = int64(s.Config.Seconds) * StepsPerSecond
+	if ends == 0 {
+		return 0, 0
+	}
+	return ends - int64(s.Config.CloseAuction)*StepsPerSecond, ends
+}
+
 // runSchedule opens and closes auctions and keeps the price band centred.
 func (s *Sim) runSchedule() {
 	c := s.Config
-	end := int64(c.Seconds) * StepsPerSecond
-	closing := end > 0 && s.step >= end-int64(c.CloseAuction)*StepsPerSecond
+	closes, end := s.close()
+	closing := end > 0 && s.step >= closes
 	if s.auctionEnds > 0 && s.step >= s.auctionEnds && !closing {
 		s.auctionEnds = 0
 		s.Venue.Submit(engine.Command{Action: engine.Uncross})
@@ -218,6 +228,9 @@ func (s *Sim) observe(events []engine.Event) {
 		case e.Kind == engine.PhaseChanged && e.Phase == engine.Auction && e.Reason == engine.PriceBand:
 			s.halts++
 			s.auctionEnds = s.step + int64(s.Config.HaltSeconds)*StepsPerSecond
+			if closes, end := s.close(); end > 0 && s.auctionEnds >= closes {
+				s.auctionEnds = end // it runs into the closing auction
+			}
 		case e.Kind == engine.PhaseChanged && e.Phase == engine.Continuous:
 			// The reopening price is the new normal: old trades no longer
 			// say anything about where the band should be.

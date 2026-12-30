@@ -33,12 +33,14 @@ const market = connect(view, (next) => { state = next; render(); }, (message) =>
   if (message) {
     $("state").textContent = message;
     $("state").className = "stopped";
+    set($("news"), message.split(":")[0]); // without numbers that keep changing
   }
 });
 
-async function request(body) {
+// request asks the market for something, and shows why if it refuses.
+async function request(body, place = "error") {
   const error = await market.request(body);
-  $("error").textContent = error && error[0].toUpperCase() + error.slice(1) + (/[.?!]$/.test(error) ? "" : ".");
+  $(place).textContent = error && error[0].toUpperCase() + error.slice(1) + (/[.?!]$/.test(error) ? "" : ".");
   return !error;
 }
 
@@ -171,10 +173,15 @@ function renderHeader() {
   const change = (state.last / state.start - 1) * 100;
   set($("change"), `${change < 0 ? "▼" : "▲"} ${money(Math.abs(change))}%`);
   $("change").style.color = change < 0 ? "var(--sell)" : "var(--buy)";
-  let text = "Open for trading";
-  if (state.auction) text = state.halted ? `Trading halted: reopens in ${state.ends_in} s` : `Opening auction: opens in ${state.ends_in} s`;
-  if (state.paused) text = state.halted ? "Paused, with trading halted" : "Paused";
-  set($("state"), text);
+  // A screen reader hears the news, but not every second of the countdown.
+  let news = "Open for trading", left = "";
+  if (state.auction) {
+    news = state.halted ? "Trading halted" : "Opening auction";
+    left = `: ${state.halted ? "reopens" : "opens"} in ${state.ends_in} s`;
+  }
+  if (state.paused) [news, left] = [state.halted ? "Paused, with trading halted" : "Paused", ""];
+  set($("state"), news + left);
+  set($("news"), news);
   $("state").className = state.auction || state.paused ? "stopped" : "";
   $("state").title = `Trading halts so far: ${state.halts}`;
   set($("clock"), `${clock(state.time)} elapsed, ${whole(state.volume)} shares`);
@@ -268,8 +275,11 @@ for (const id of ["truth", "heat", "without"]) $(id).addEventListener("change", 
 $("reset").addEventListener("submit", async (event) => {
   event.preventDefault();
   const seed = Number($("seed").value);
-  if (!Number.isInteger(seed) || seed < 0) return;
-  if (await request({ op: "reset", scenario: $("scenario").value, seed })) {
+  if (!Number.isSafeInteger(seed) || seed < 0) {
+    $("reset-error").textContent = "Enter a whole number as the seed.";
+    return;
+  }
+  if (await request({ op: "reset", scenario: $("scenario").value, seed }, "reset-error")) {
     $("price").value = "";
     scrollTo({ top: 0, behavior: "smooth" });
   }
