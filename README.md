@@ -12,8 +12,9 @@ nothing to install.
 [![The live view while a crash has halted trading](docs/images/live.png)](https://ramcmishramail-wq.github.io/stock-exchange-simulator/)
 
 You can place orders, release good or bad news, or press "Dump 200,000 shares" to start a crash and
-watch the exchange halt trading. The blue glow behind the price shows where orders are waiting. In a
-crash you can see them disappear.
+watch the exchange halt trading. The blue glow behind the price shows where orders are waiting. Once
+you trade, a dotted line shows what the price would have been without you, which no real market can
+tell you. The simulator plays the same day a second time, without your orders.
 
 ## Run it yourself
 
@@ -35,6 +36,8 @@ Then open <http://127.0.0.1:8080>.
 - **Traders with different goals.** Market makers earn the spread, value traders know roughly what the
   share is worth, momentum traders follow the price, institutions work large orders, and noise traders
   act at random. You can add a very fast trader who hears all news first.
+- **Large orders in small pieces.** An order can be spread over minutes or hours, so that it moves the
+  price less.
 - **Exact accounts.** Every profit is someone else's loss or a fee, so all accounts plus the exchange's
   fees must add up to exactly zero. The simulator checks that they do.
 - **A journal.** A whole trading day can be recorded, replayed and checked event by event.
@@ -65,6 +68,31 @@ There are two limits to this. Halts only matter in a real rush: when the same sh
 speed, the worst trade was about 1.5% below the true value under all three sets of rules. And how much a
 hidden price hurts depends on how soon the market makers step away, as [the full results](docs/results.md)
 show.
+
+## What does it cost to buy a lot of shares?
+
+Someone wants to buy 100,000 shares, about 1% of a day's trading. Buying them all at once uses up the
+waiting orders and pushes the price up. Buying a little every second gives others time to step in. In a
+real market nobody can know exactly what that saves, because nobody sees the same day without the
+purchase. Here each day is simply played twice. Averages over 40 days, ± one standard error:
+
+| Time taken | Paid above the price on the same day without the purchase |
+|---|---:|
+| As fast as possible | 0.588% ± 0.019 |
+| 5 minutes | 0.215% ± 0.005 |
+| 20 minutes | 0.082% ± 0.002 |
+| 60 minutes | 0.045% ± 0.001 |
+
+So patience pays. But in an hour the price also moves by itself, for better or worse, and typically 11
+times as far as the slow purchase cost. Trading slowly swaps a sure cost for a gamble.
+
+You can try it in the live view. Here 50,000 shares were bought in the five minutes after 0:15, and the
+dotted line is the price without that purchase:
+
+![The price climbs above the dotted line during the purchase, and meets it again a few minutes later](docs/images/without-you.png)
+
+One thing is not like a real market. Here ten times as many shares push the price about nine times as
+far. In real markets it is about three times, so very large orders are too expensive here.
 
 ## Who pays for a very fast trader?
 
@@ -172,6 +200,7 @@ go test ./...
 | `engine` | The order book, order types, auctions and halts |
 | `ledger`, `venue`, `journal` | Accounts, position limits, and recording and replaying |
 | `sim` | The traders, the share's true value, and the measurements |
+| `algo` | Large orders, traded in small pieces |
 | `experiment`, `chart` | Repeated runs, statistics, and the results page |
 | `live`, `web` | The live market, its API and its page |
 | `cmd` | The command line tool and the in-browser build |

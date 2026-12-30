@@ -1,11 +1,13 @@
 package experiment
 
 import (
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -122,6 +124,58 @@ func TestSpeedVerdict(t *testing.T) {
 	}
 }
 
+// The front page repeats some results, in percent instead of basis points.
+func TestReadmeRepeatsTheResults(t *testing.T) {
+	read := func(name string) string {
+		text, err := os.ReadFile(filepath.Join("..", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(text)
+	}
+	readme, results := read("README.md"), read("docs/results.md")
+	for _, c := range []struct {
+		row    string // in the results
+		column int
+		want   string // in the README
+		digits int
+	}{
+		{"No halts", 2, "| No halts | %s%% below ± %s |", 2},
+		{"Halts, auction price visible", 2, "| Halts, and traders can see the price the auction is heading for | %s%% below ± %s |", 2},
+		{"Halts, auction price hidden", 2, "| Halts, but that price is hidden | %s%% below ± %s |", 2},
+		{"As fast as possible", 1, "| As fast as possible | %s%% ± %s |", 3},
+		{"5 minutes", 1, "| 5 minutes | %s%% ± %s |", 3},
+		{"20 minutes", 1, "| 20 minutes | %s%% ± %s |", 3},
+		{"60 minutes", 1, "| 60 minutes | %s%% ± %s |", 3},
+	} {
+		_, line, found := strings.Cut(results, "\n| "+c.row+" |")
+		if !found {
+			t.Errorf("the results have no row %q", c.row)
+			continue
+		}
+		var mean, err float64
+		if _, e := fmt.Sscanf(strings.Split(line, "|")[c.column-1], " %f ± %f", &mean, &err); e != nil {
+			t.Errorf("row %q: %v", c.row, e)
+			continue
+		}
+		percent := func(bp float64) string { return strconv.FormatFloat(bp/100, 'f', c.digits, 64) }
+		if want := fmt.Sprintf(c.want, percent(mean), percent(err)); !strings.Contains(readme, want) {
+			t.Errorf("the README should say %q", want)
+		}
+	}
+	// Sentences that quote a number.
+	for _, c := range [][2]string{
+		{"typically 11 times as far as what the slow order cost", "typically 11\ntimes as far as the slow purchase cost"},
+		{"win back 59% of what they had lost", "won back at most 59% of\nit"},
+		{"the quoted spread rose from 1.79 to 4.66 bp", "2.6 times as wide"},
+		{"pushed the price 9.0 ± 1.1 times as far", "about nine times as\nfar"},
+	} {
+		if !strings.Contains(results, c[0]) || !strings.Contains(readme, c[1]) {
+			t.Errorf("the results say %q (%v) and the README %q (%v)", c[0], strings.Contains(results, c[0]), c[1], strings.Contains(readme, c[1]))
+		}
+	}
+}
+
 func TestReport(t *testing.T) {
 	if testing.Short() {
 		t.Skip("plays many sessions")
@@ -139,7 +193,7 @@ func TestReport(t *testing.T) {
 			t.Errorf("the report contains %s", bad)
 		}
 	}
-	for _, name := range []string{"crash.svg", "day.svg", "learning.svg", "profit.svg", "speed.svg"} {
+	for _, name := range []string{"crash.svg", "day.svg", "large.svg", "learning.svg", "profit.svg", "speed.svg"} {
 		if info, err := os.Stat(filepath.Join(dir, "images", name)); err != nil || info.Size() == 0 {
 			t.Errorf("%s is missing or empty", name)
 		}

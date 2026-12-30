@@ -48,7 +48,7 @@ func Report(dir string, seeds int, progress func(string)) error {
 		r.p("| `%s` | %s |", name, about[i])
 	}
 	r.p("")
-	for _, section := range []func() error{r.crash, r.makers, r.profits, r.habits, r.fast} {
+	for _, section := range []func() error{r.crash, r.large, r.makers, r.profits, r.habits, r.fast} {
 		if err := section(); err != nil {
 			return err
 		}

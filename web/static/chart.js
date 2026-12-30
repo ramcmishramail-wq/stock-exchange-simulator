@@ -58,7 +58,7 @@ export function waitingAt({ heat }, i, at) {
 }
 
 // drawChart returns the price scale, or nothing if there is nothing to draw yet.
-export function drawChart(canvas, state, { bar, count, truth, heat, hover }) {
+export function drawChart(canvas, state, { bar, count, truth, without, heat, hover }) {
   const w = canvas.clientWidth, h = canvas.clientHeight, dpr = devicePixelRatio || 1;
   if (!w || !h || !state.bars.length) return;
   if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
@@ -79,8 +79,9 @@ export function drawChart(canvas, state, { bar, count, truth, heat, hover }) {
 
   let lo = Infinity, hi = -Infinity;
   for (const b of bars) {
-    lo = Math.min(lo, b.l, truth && b.x ? b.x : b.l);
-    hi = Math.max(hi, b.h, truth && b.x ? b.x : b.h);
+    const shown = [b.l, b.h, truth && b.x, without && b.w].filter(Boolean);
+    lo = Math.min(lo, ...shown);
+    hi = Math.max(hi, ...shown);
   }
   const room = Math.max(4, (hi - lo) * 0.08);
   lo -= room;
@@ -163,14 +164,18 @@ export function drawChart(canvas, state, { bar, count, truth, heat, hover }) {
   }
   for (const o of state.you.orders) across(o.type === "stop" ? o.stop : o.price, colour.you, `Your ${o.side} order`);
 
-  if (truth) {
+  const line = (value, dash) => {
     g.strokeStyle = colour.ink;
     g.lineWidth = 2;
-    g.lineJoin = "round";
+    g.lineJoin = g.lineCap = "round";
+    g.setLineDash(dash);
     g.beginPath();
-    bars.forEach((b, i) => { if (b.x) g.lineTo(x(i), y(b.x)); });
+    bars.forEach((b, i) => { if (b[value]) g.lineTo(x(i), y(b[value])); });
     g.stroke();
-  }
+    g.setLineDash([]);
+  };
+  if (truth) line("x", []);
+  if (without) line("w", [0, 5]);
 
   // Tag for the last price.
   const at = Math.min(Math.max(y(state.last), 10), priceH);

@@ -41,7 +41,8 @@
         </select>
       </label>
       <label class="check" title="The brighter the glow, the more shares are waiting at that price"><input type="checkbox" id="heat" checked> Waiting orders</label>
-      <label class="check"><input type="checkbox" id="truth"> True value</label>
+      <label class="check"><input type="checkbox" id="truth"> True value <i class="key"></i></label>
+      <label class="check" id="ghost" title="What the price would have been without your orders" hidden><input type="checkbox" id="without" checked> Without you <i class="key dots"></i></label>
     </div>
     <div class="plot">
       <canvas id="chart" role="img" aria-label="Candlestick chart of the price"></canvas>
@@ -69,11 +70,15 @@
           <option value="market">Market</option>
           <option value="stop">Stop</option>
           <option value="stop-limit">Stop limit</option>
+          <option value="large">Spread over time</option>
         </select>
       </label>
       <label>Shares <input id="qty" type="number" inputmode="numeric" min="1" step="1" value="500"></label>
       <label data-for="limit stop-limit">Limit price <input id="price" type="number" inputmode="decimal" min="0.01" step="0.01"></label>
       <label data-for="stop stop-limit">Stop price <input id="stop" type="number" inputmode="decimal" min="0.01" step="0.01"></label>
+      <label data-for="large">Minutes to take <input id="minutes" type="number" inputmode="numeric" min="1" max="240" step="1" value="10"></label>
+      <label class="check" data-for="large"><input type="checkbox" id="patient" checked> Wait at the best price, and pay more only when late</label>
+      <p class="hint" data-for="large">Trades a little every second, so that a large order moves the price less.</p>
       <details data-for="limit stop-limit">
         <summary>More options</summary>
         <label>If it cannot trade at once
@@ -113,7 +118,9 @@
       <div><dt>Average entry</dt><dd id="entry">–</dd></div>
       <div><dt>Fees paid</dt><dd id="fees">0.00</dd></div>
     </dl>
+    <p class="hint" id="effect" hidden></p>
     <h3>Working orders</h3>
+    <div id="large" hidden><span></span><button type="button" data-request='{"op":"cancel-large"}'>Cancel</button></div>
     <ul id="orders"></ul>
     <h3>What happened</h3>
     <ol id="notes"></ol>

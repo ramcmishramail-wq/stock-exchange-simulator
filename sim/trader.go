@@ -16,7 +16,9 @@ type Group struct {
 	Kind  Kind // the name shown in tables
 	Count int
 	Limit int64 // the most shares each may hold, long or short
-	New   func(*Trader) Strategy
+	// New makes the strategy of one trader. Traders must not share anything that
+	// changes, because many markets may run at the same time.
+	New func(*Trader) Strategy
 }
 
 // Trader is one participant: an account, and what its owner can see and do. A
@@ -25,10 +27,21 @@ type Trader struct {
 	// Rand is the trader's own source of random numbers. It depends only on the
 	// seed, so the same day can be played again.
 	Rand *rand.Rand
+	// OnFill, if set, is called for each trade the trader takes part in. It must
+	// not send orders: do that in Act.
+	OnFill func(Fill)
 
 	id      int32
 	sim     *Sim
 	working []expiring
+}
+
+// Fill is a trade as one of its two sides sees it.
+type Fill struct {
+	Order uint64
+	Side  engine.Side // the trader's own side
+	Price int64
+	Qty   int64
 }
 
 type expiring struct {

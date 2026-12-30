@@ -21,8 +21,10 @@ const (
 	StepsPerSecond = 10
 	// StartPrice is yesterday's close, in ticks of 0.01.
 	StartPrice = 10_000
-	// You is the account for orders entered by a person.
-	You int32 = 1
+	// You is the account for orders entered by a person, and YourLimit the most
+	// shares it may hold, long or short.
+	You       int32 = 1
+	YourLimit       = 50_000
 )
 
 // Config describes a market. Times are in simulated seconds.

@@ -39,11 +39,12 @@ type Sim struct {
 	Config Config
 	Venue  *venue.Venue
 
-	step   int64
-	turns  *rand.Rand // decides who acts first in each step
-	world  *rand.Rand // moves the true value
-	agents []agent
-	kinds  map[int32]Kind
+	step    int64
+	turns   *rand.Rand // decides who acts first in each step
+	world   *rand.Rand // moves the true value
+	agents  []agent    // in the order they last acted
+	traders []*Trader  // by account number
+	kinds   map[int32]Kind
 
 	logValue float64 // log of the true value, in ticks
 
@@ -73,6 +74,8 @@ func New(cfg Config, j *journal.Writer) *Sim {
 		turns:  rand.New(rand.NewPCG(cfg.Seed, 0)),
 		world:  rand.New(rand.NewPCG(cfg.Seed, 1)),
 		kinds:  make(map[int32]Kind),
+
+		traders: make([]*Trader, You), // account numbers start at You
 	}
 	// The share opens away from yesterday's close, so the opening auction has
 	// a price to find.
@@ -86,8 +89,7 @@ func New(cfg Config, j *journal.Writer) *Sim {
 	}
 	s.Venue.Listen(s.observe)
 
-	s.kinds[You] = KindYou
-	s.Venue.SetLimit(You, 10_000)
+	s.trader(KindYou, YourLimit)
 	s.add(Group{KindMaker, cfg.Makers, 12_000, newMaker})
 	s.add(Group{KindValue, cfg.Values, 20_000, newValue})
 	s.add(Group{KindMomentum, cfg.Momentum, 4_000, newMomentum})
@@ -103,30 +105,36 @@ func New(cfg Config, j *journal.Writer) *Sim {
 	return s
 }
 
-// add creates a group's traders, each with its own account, position limit and
-// random numbers. The numbers depend only on the seed, the kind and the trader's
-// place in it, so two markets with the same seed share the traders they have in
-// common, as well as the news.
+// add lets a group of traders into the market.
 func (s *Sim) add(g Group) {
-	number := uint64(slices.Index(Kinds, g.Kind) + 1)
-	if number == 0 { // not a built-in kind
-		h := fnv.New32a()
-		h.Write([]byte(g.Kind))
-		number = 1<<31 | uint64(h.Sum32())
-	}
-	already := 0
-	for _, kind := range s.kinds {
-		if kind == g.Kind {
-			already++
-		}
-	}
-	for i := range g.Count {
-		id := int32(len(s.kinds)) + You
-		s.kinds[id] = g.Kind
-		s.Venue.SetLimit(id, g.Limit)
-		t := &Trader{id: id, sim: s, Rand: rand.New(rand.NewPCG(s.Config.Seed, number<<32+uint64(already+i)))}
+	for range g.Count {
+		t := s.trader(g.Kind, g.Limit)
 		s.agents = append(s.agents, agent{t, g.New(t)})
 	}
+}
+
+// trader opens an account with its own position limit and random numbers. The
+// numbers depend only on the seed, the kind and the trader's place in it, so two
+// markets with the same seed share the traders they have in common, as well as
+// the news.
+func (s *Sim) trader(kind Kind, limit int64) *Trader {
+	number := uint64(slices.Index(Kinds, kind) + 1)
+	if number == 0 { // not a built-in kind
+		h := fnv.New32a()
+		h.Write([]byte(kind))
+		number = 1<<31 | uint64(h.Sum32())
+	}
+	place := uint64(0)
+	for _, other := range s.kinds {
+		if other == kind {
+			place++
+		}
+	}
+	t := &Trader{id: int32(len(s.traders)), sim: s, Rand: rand.New(rand.NewPCG(s.Config.Seed, number<<32+place))}
+	s.traders = append(s.traders, t)
+	s.kinds[t.id] = kind
+	s.Venue.SetLimit(t.id, limit)
+	return t
 }
 
 // Step advances the market by a tenth of a second. It returns false once the
@@ -205,6 +213,8 @@ func (s *Sim) observe(events []engine.Event) {
 			case engine.Sell:
 				s.market.flow -= float64(e.Qty)
 			}
+			s.fill(e.Owner, Fill{e.OrderID, e.Side, e.Price, e.Qty})
+			s.fill(e.MakerOwner, Fill{e.MakerID, e.Side.Opposite(), e.Price, e.Qty})
 		case e.Kind == engine.PhaseChanged && e.Phase == engine.Auction && e.Reason == engine.PriceBand:
 			s.halts++
 			s.auctionEnds = s.step + int64(s.Config.HaltSeconds)*StepsPerSecond
@@ -213,6 +223,12 @@ func (s *Sim) observe(events []engine.Event) {
 			// say anything about where the band should be.
 			clear(s.market.trades[:])
 		}
+	}
+}
+
+func (s *Sim) fill(owner int32, f Fill) {
+	if t := s.traders[owner]; t.OnFill != nil {
+		t.OnFill(f)
 	}
 }
 
@@ -298,6 +314,9 @@ func (s *Sim) AuctionEndsIn() int64 {
 }
 
 func (s *Sim) auction() bool { return s.Venue.Engine.Phase() == engine.Auction }
+
+// You returns the trader behind the account for orders entered by a person.
+func (s *Sim) You() *Trader { return s.traders[You] }
 
 // KindOf returns the strategy of an account.
 func (s *Sim) KindOf(owner int32) Kind { return s.kinds[owner] }

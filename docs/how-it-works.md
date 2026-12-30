@@ -106,6 +106,30 @@ The news and every trader have their own random numbers, which depend only on th
 scenarios with the same seed have the same news and the same traders, apart from what the scenario
 changes, and can be compared day by day.
 
+### Large orders
+
+An order for many shares is cheaper in small pieces, and package `algo` cuts it up. The same number of
+shares falls due every second:
+
+- **An impatient order** takes what is due at once, at the best price on the other side.
+- **A patient order** waits at the best price on its own side, with up to a minute's worth of shares more
+  than are due. It keeps its place in the queue for as long as that is the best price. Only what is more
+  than a minute late is taken from the other side.
+
+Both wait while an auction runs, and both trade whatever is left when their time is up.
+[The results](results.md#what-does-it-cost-to-buy-a-lot-of-shares) show what this saves.
+
+### The market without you
+
+The live view plays every day twice at the same time: once with your orders and once without. Until your
+first order, the two are the same down to the last event. After it, the dotted line in the chart shows the
+price in the market without you. In a real market nobody can see that. It can only be estimated.
+
+A small gap between the two prices is not always your doing. One order can change who trades first, and
+after that the two days drift a little apart by chance.
+
+### Your own traders
+
 You can add traders with [a strategy of your own](your-own-strategy.md). To trade from outside the
 program, use the [HTTP API](api.md).
 

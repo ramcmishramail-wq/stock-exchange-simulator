@@ -150,7 +150,15 @@ Prices are in ticks of 0.01. [`sim/trader.go`](../sim/trader.go) describes every
 | `Rest` | Place a limit order that is cancelled after some seconds |
 | `Cancel`, `CancelAll` | Withdraw orders |
 
-`Rand` gives random numbers that are the same every time you play the same day.
+`Rand` gives random numbers that are the same every time you play the same day. If you set `OnFill`, it is
+called for each of your trades.
+
+If you want many shares and have time, let package `algo` trade them
+[in small pieces](how-it-works.md#large-orders). Call `Act` on the result whenever your own `Act` is called:
+
+```go
+work := algo.Order{Side: engine.Buy, Shares: 20_000, Seconds: 600, Patient: true}.New(t.Trader)
+```
 
 ## Compare two versions fairly
 

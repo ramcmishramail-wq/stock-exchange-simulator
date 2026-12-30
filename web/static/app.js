@@ -38,7 +38,7 @@ const market = connect(view, (next) => { state = next; render(); }, (message) =>
 
 async function request(body) {
   const error = await market.request(body);
-  $("error").textContent = error;
+  $("error").textContent = error && error[0].toUpperCase() + error.slice(1) + (/[.?!]$/.test(error) ? "" : ".");
   return !error;
 }
 
@@ -51,7 +51,7 @@ function bookRows(body, side) {
     row.addEventListener("click", () => {
       const level = state?.[side][i];
       if (!level) return;
-      if ($("type").value === "market") $("type").value = "limit";
+      if (["market", "large"].includes($("type").value)) $("type").value = "limit";
       $($("type").value === "stop" ? "stop" : "price").value = price(level.price);
       showFields();
     });
@@ -136,7 +136,17 @@ function renderAccount() {
   set($("entry"), you.position ? (you.entry / 100).toFixed(2) : "–");
   set($("fees"), money(you.fees));
 
-  const key = JSON.stringify(you.orders);
+  $("effect").hidden = $("ghost").hidden = !you.without;
+  if (you.without) set($("effect"), `Without your orders the price would now be ${price(you.without)} instead of ${price(state.last)}.`);
+
+  const { large } = you;
+  $("large").hidden = !large;
+  if (large) {
+    const done = large.done ? `${whole(large.done)} done at ${price(large.average)}` : "none done yet";
+    set($("large").firstElementChild, `${large.side === "buy" ? "Buying" : "Selling"} ${whole(large.qty)}: ${done}, ${clock(large.ends_in)} left`);
+    $("large").style.setProperty("--done", `${(large.done / large.qty) * 100}%`);
+  }
+  const key = JSON.stringify([you.orders, !large]);
   if (key !== shownOrders) {
     shownOrders = key;
     $("orders").replaceChildren(...you.orders.map((o) => {
@@ -146,7 +156,7 @@ function renderAccount() {
       cancel.setAttribute("aria-label", `Cancel: ${text}`);
       return make("li", {}, make("span", { textContent: text }), cancel);
     }));
-    if (!you.orders.length) $("orders").append(make("li", { className: "empty", textContent: "None" }));
+    if (!you.orders.length && !large) $("orders").append(make("li", { className: "empty", textContent: "None" }));
   }
   const newest = state.notes[0]?.id ?? 0;
   if (newest !== shownNotes) {
@@ -173,7 +183,7 @@ function renderHeader() {
 }
 
 function renderChart() {
-  const y = drawChart($("chart"), state, { bar: view.bar, count: view.count, truth: $("truth").checked, heat: $("heat").checked, hover });
+  const y = drawChart($("chart"), state, { bar: view.bar, count: view.count, truth: $("truth").checked, without: $("without").checked, heat: $("heat").checked, hover });
   const b = hover && y && barAt($("chart"), state, view, hover.x);
   $("tip").hidden = !b;
   if (!b) return;
@@ -181,6 +191,7 @@ function renderChart() {
     clock(b.t), `Open  ${price(b.o)}`, `High  ${price(b.h)}`, `Low   ${price(b.l)}`, `Close ${price(b.c)}`, `${whole(b.v)} shares`,
   ];
   if ($("truth").checked) lines.push(`True value ${price(b.x)}`);
+  if ($("without").checked && b.w) lines.push(`Without you ${price(b.w)}`);
   const here = $("heat").checked && waitingAt(state, state.bars.indexOf(b), y.price(hover.y));
   if (here) lines.push(`About ${whole(here.shares)} waiting`, here.step > 1 ? `at ${price(here.low)} to ${price(here.low + here.step - 1)}` : `at ${price(here.low)}`);
   $("tip").textContent = lines.join("\n");
@@ -228,6 +239,13 @@ $("order").addEventListener("submit", async (event) => {
     $("error").textContent = "Enter a whole number of shares.";
     return;
   }
+  if (type === "large") {
+    Object.assign(body, { op: "large", seconds: Number($("minutes").value) * 60, patient: $("patient").checked });
+    if (!(body.seconds >= 60)) {
+      $("error").textContent = "Enter how many minutes to take: at least 1.";
+      return;
+    }
+  }
   if (type.startsWith("stop")) body.stop = ticks("stop");
   if (type.endsWith("limit")) {
     Object.assign(body, { price: ticks("price"), tif: $("tif").value, display: Math.trunc(Number($("display").value)), post_only: $("post").checked });
@@ -246,7 +264,7 @@ $("bar").addEventListener("change", () => {
   view.bar = Number($("bar").value);
   market.setView({ ...view });
 });
-for (const id of ["truth", "heat"]) $(id).addEventListener("change", () => state && renderChart());
+for (const id of ["truth", "heat", "without"]) $(id).addEventListener("change", () => state && renderChart());
 $("reset").addEventListener("submit", async (event) => {
   event.preventDefault();
   const seed = Number($("seed").value);

@@ -30,11 +30,12 @@ The main fields of the answer:
 | `auction`, `halted`, `ends_in` | Whether an auction is running, whether a halt caused it, and the seconds left |
 | `indicative`, `blind` | Price and size the running auction would trade now, and whether they are kept secret |
 | `bids`, `asks` | The 12 best prices on each side, best first: `price`, `qty`, `orders`, and `yours` |
-| `bars` | Candles, oldest first: `t` time, `o` `h` `l` `c` prices, `v` volume, `x` true value |
+| `bars` | Candles, oldest first: `t` time, `o` `h` `l` `c` prices, `v` volume, `x` true value, and once you have placed an order `w`, the price without you |
 | `heat` | How many shares were waiting at each price at the end of each candle. [`live.Heat`](../live/live.go) explains the format |
 | `tape` | The latest trades, newest first |
-| `you` | Your `position`, average `entry`, `profit`, `fees`, position `limit` and working `orders` |
-| `kinds` | Position and profit of each type of trader |
+| `you` | Your `position`, average `entry`, `profit`, `fees`, position `limit`, working `orders` and `large` order |
+| `you.without` | The last price in [the same market without your orders](how-it-works.md#the-market-without-you), or 0 if you have not placed any |
+| `kinds` | Position, profit, fees and shares traded of each type of trader |
 
 ## Doing something
 
@@ -44,9 +45,11 @@ refused and 400 if the request could not be read.
 | `op` | Other fields | Effect |
 |---|---|---|
 | `order` | `side`: `buy`, `sell`<br>`type`: `limit`, `market`, `stop`, `stop-limit`<br>`tif`: `gtc`, `ioc`, `fok`<br>`qty`, `price`, `stop`, `display`, `post_only` | Sends an order |
+| `large` | `side`, `qty`, `seconds`, `patient` | Trades [a large order](how-it-works.md#large-orders) in small pieces over some seconds, at most four hours. You can have one at a time |
 | `cancel` | `id` | Cancels one of your orders |
-| `cancel-all` | | Cancels all of them |
-| `flatten` | | Cancels your orders and closes your position at market |
+| `cancel-large` | | Cancels what is left of your large order |
+| `cancel-all` | | Cancels everything you have working |
+| `flatten` | | Cancels everything and closes your position at market |
 | `speed` | `speed`, up to 120 | Simulated seconds per real second |
 | `pause` | `paused` | Stops or restarts the clock |
 | `news` | `bps` | Moves the true value by some basis points |

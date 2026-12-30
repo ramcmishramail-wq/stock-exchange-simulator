@@ -32,10 +32,13 @@ const (
 // concurrent use.
 type Market struct {
 	sim     *sim.Sim
+	without *sim.Sim // the same market without your orders
 	journal *journal.Writer
 	speed   float64
 	paused  bool
 	carry   float64 // steps owed
+	active  bool    // whether you have placed an order
+	large   *large  // your large order, or nil
 
 	bars  []Bar
 	tape  []Print // newest last
@@ -52,6 +55,9 @@ type Bar struct {
 	Close  int64   `json:"c"`
 	Volume int64   `json:"v"`
 	Value  float64 `json:"x"` // true value at the end of the interval
+	// Without is the last trade price in the same market without your orders, or 0
+	// if you had not placed any.
+	Without int64 `json:"w,omitempty"`
 
 	book []engine.Level // the orders then waiting, on both sides
 }
@@ -81,7 +87,7 @@ func New(cfg sim.Config, j *journal.Writer) *Market {
 }
 
 func (m *Market) open(cfg sim.Config, j *journal.Writer) {
-	m.sim, m.journal = sim.New(cfg, j), j
+	m.sim, m.without, m.journal = sim.New(cfg, j), sim.New(cfg, nil), j
 	m.sim.Venue.Listen(m.observe)
 	for range WarmUp * sim.StepsPerSecond {
 		m.step()
@@ -89,12 +95,19 @@ func (m *Market) open(cfg sim.Config, j *journal.Writer) {
 }
 
 func (m *Market) step() {
+	m.without.Step()
 	m.sim.Step()
+	if m.large != nil {
+		m.withLarge(m.large.Act)
+	}
 	// Bars begin with the first trade: before it there is no price to draw.
 	if len(m.bars) > 0 && m.sim.Steps()%sim.StepsPerSecond == 0 {
 		b := m.bar(m.sim.Second())
 		bids, asks := m.sim.Venue.Engine.Depth(heatDepth)
 		b.Value, b.book = m.sim.Value(), append(bids, asks...)
+		if m.active {
+			b.Without = m.without.Mark()
+		}
 	}
 }
 
@@ -130,63 +143,99 @@ func (m *Market) observe(events []engine.Event) {
 	now := m.sim.Second()
 	for i := range events {
 		e := &events[i]
-		yours := e.Owner == sim.You || e.Kind == engine.Traded && e.MakerOwner == sim.You
-		if e.Kind == engine.Traded {
-			b := m.bar(now)
-			if b.Volume == 0 {
-				b.Open, b.High, b.Low = e.Price, e.Price, e.Price
-			}
-			b.High, b.Low, b.Close = max(b.High, e.Price), min(b.Low, e.Price), e.Price
-			b.Volume += e.Qty
-			// Fills of one order at one price print as one trade.
-			side := e.Aggressor.String()
-			if n := len(m.tape); n > 0 && i > 0 && m.tape[n-1].Price == e.Price && m.tape[n-1].Side == side && m.tape[n-1].Time == now && m.tape[n-1].Yours == yours {
-				m.tape[n-1].Qty += e.Qty
-			} else {
-				m.ids++
-				m.tape = keep(append(m.tape, Print{m.ids, now, e.Price, e.Qty, side, yours}), tapeLength)
-			}
+		if e.Kind != engine.Traded {
+			continue
 		}
-		if yours {
-			m.note(e)
+		b := m.bar(now)
+		if b.Volume == 0 {
+			b.Open, b.High, b.Low = e.Price, e.Price, e.Price
+		}
+		b.High, b.Low, b.Close = max(b.High, e.Price), min(b.Low, e.Price), e.Price
+		b.Volume += e.Qty
+		// Fills of one order at one price print as one trade.
+		id, _ := yours(e)
+		p := Print{Time: now, Price: e.Price, Qty: e.Qty, Side: e.Aggressor.String(), Yours: id != 0}
+		if n := len(m.tape); n > 0 && i > 0 && m.tape[n-1].Price == p.Price && m.tape[n-1].Side == p.Side && m.tape[n-1].Time == now && m.tape[n-1].Yours == p.Yours {
+			m.tape[n-1].Qty += p.Qty
+		} else {
+			m.ids++
+			p.ID = m.ids
+			m.tape = keep(append(m.tape, p), tapeLength)
+		}
+	}
+	if l := m.large; l != nil && l.acting {
+		l.piece = events[0].OrderID // the one it is placing or cancelling
+	}
+	m.tell(events)
+}
+
+// yours returns your order in an event, or 0 if you have none in it.
+func yours(e *engine.Event) (order uint64, side engine.Side) {
+	switch {
+	case e.Kind == engine.Rejected:
+	case e.Owner == sim.You:
+		return e.OrderID, e.Side
+	case e.Kind == engine.Traded && e.MakerOwner == sim.You:
+		return e.MakerID, e.Side.Opposite()
+	}
+	return 0, engine.None
+}
+
+// tell notes what happened to your orders, except to the pieces of a large one.
+func (m *Market) tell(events []engine.Event) {
+	for i := 0; i < len(events); i++ {
+		e := &events[i]
+		id, side := yours(e)
+		m.active = m.active || id != 0
+		if id == 0 || m.large.owns(id) {
+			continue
+		}
+		qty := format.Thousands(e.Qty)
+		switch e.Kind {
+		case engine.Traded:
+			// All trades of one order in a row make one note.
+			shares, value, last := e.Qty, e.Price*e.Qty, i
+			for j := i + 1; j < len(events) && events[j].Kind == engine.Traded; j++ {
+				if next, _ := yours(&events[j]); next != id {
+					break
+				}
+				shares, value, last = shares+events[j].Qty, value+events[j].Price*events[j].Qty, j
+			}
+			text := fmt.Sprintf("%s %s at %s", done(side), format.Thousands(shares), price(float64(value)/float64(shares)))
+			if events[last].Price != e.Price {
+				text += " on average"
+			}
+			m.say(text)
+			i = last
+		case engine.Triggered:
+			m.say(fmt.Sprintf("Stop at %s triggered", price(float64(e.Price))))
+		case engine.Canceled:
+			switch e.Reason {
+			case engine.ByUser:
+				m.say("Cancelled " + qty)
+			case engine.Unfilled:
+				m.say(qty + " could not be filled and were cancelled")
+			case engine.PriceBand:
+				m.say(qty + " cancelled because trading halted")
+			case engine.SelfTrade:
+				m.say(qty + " cancelled so you did not trade with yourself")
+			case engine.WouldCross:
+				m.say(qty + " cancelled because the post-only order would have traded")
+			}
 		}
 	}
 }
 
-func (m *Market) note(e *engine.Event) {
-	var text string
-	qty := format.Thousands(e.Qty)
-	switch e.Kind {
-	case engine.Traded:
-		side := e.Side
-		if e.Owner != sim.You {
-			side = side.Opposite()
-		}
-		word := "Bought"
-		if side == engine.Sell {
-			word = "Sold"
-		}
-		text = fmt.Sprintf("%s %s at %s", word, qty, price(e.Price))
-	case engine.Triggered:
-		text = fmt.Sprintf("Stop at %s triggered", price(e.Price))
-	case engine.Canceled:
-		switch e.Reason {
-		case engine.ByUser:
-			text = "Cancelled " + qty
-		case engine.Unfilled:
-			text = fmt.Sprintf("%s could not be filled and were cancelled", qty)
-		case engine.PriceBand:
-			text = fmt.Sprintf("%s cancelled because trading halted", qty)
-		case engine.SelfTrade:
-			text = fmt.Sprintf("%s cancelled so you did not trade with yourself", qty)
-		case engine.WouldCross:
-			text = fmt.Sprintf("%s cancelled because the post-only order would have traded", qty)
-		}
+func (m *Market) say(text string) {
+	m.ids++
+	m.notes = keep(append(m.notes, Note{m.ids, m.sim.Second(), text}), noteLength)
+}
+
+func done(side engine.Side) string {
+	if side == engine.Sell {
+		return "Sold"
 	}
-	if text != "" {
-		m.ids++
-		m.notes = keep(append(m.notes, Note{m.ids, m.sim.Second(), text}), noteLength)
-	}
+	return "Bought"
 }
 
 func keep[T any](s []T, n int) []T {
@@ -196,7 +245,7 @@ func keep[T any](s []T, n int) []T {
 	return s
 }
 
-func price(ticks int64) string { return fmt.Sprintf("%.2f", float64(ticks)/100) }
+func price(ticks float64) string { return fmt.Sprintf("%.2f", ticks/100) }
 
 // Snapshot is everything the screen shows. Prices are in ticks of 0.01 and money
 // is in currency units.
@@ -256,6 +305,10 @@ type You struct {
 	Fees     float64 `json:"fees"`
 	Limit    int64   `json:"limit"`
 	Orders   []Order `json:"orders"`
+	Large    *Large  `json:"large"` // null if there is none
+	// Without is the last trade price in the same market without your orders, or 0
+	// if you have not placed any.
+	Without int64 `json:"without"`
 }
 
 // Order is one of your working orders.
@@ -297,10 +350,15 @@ func (m *Market) Snapshot(barLength int64, count int) Snapshot {
 	acc := v.Ledger.Account(sim.You)
 	out.You = You{
 		Position: acc.Position, Entry: acc.AverageEntry(), Fees: acc.FeesPaid.Ticks() / 100,
-		Profit: acc.Equity(s.Mark()).Ticks() / 100, Limit: v.Limit(sim.You), Orders: []Order{},
+		Profit: acc.Equity(s.Mark()).Ticks() / 100, Limit: v.Limit(sim.You), Orders: []Order{}, Large: m.large.snapshot(),
+	}
+	if m.active {
+		out.You.Without = m.without.Mark()
 	}
 	for _, o := range v.Engine.OrdersOf(sim.You) {
-		out.You.Orders = append(out.You.Orders, Order{o.ID, o.Side.String(), o.Type.String(), o.Price, o.Stop, o.Qty})
+		if !m.large.owns(o.ID) {
+			out.You.Orders = append(out.You.Orders, Order{o.ID, o.Side.String(), o.Type.String(), o.Price, o.Stop, o.Qty})
+		}
 		if o.Type == engine.Limit {
 			mine[o.Price] += o.Qty
 		}
@@ -340,7 +398,7 @@ func (m *Market) merged(length int64, count int) []Bar {
 		if n := len(out); n > 0 && out[n-1].Time == start {
 			o := &out[n-1]
 			o.High, o.Low, o.Close = max(o.High, b.High), min(o.Low, b.Low), b.Close
-			o.Volume, o.Value, o.book = o.Volume+b.Volume, b.Value, b.book
+			o.Volume, o.Value, o.Without, o.book = o.Volume+b.Volume, b.Value, b.Without, b.book
 			continue
 		}
 		b.Time = start
@@ -360,6 +418,9 @@ func heat(bars []Bar) Heat {
 		lo, hi = min(lo, b.Low), max(hi, b.High)
 		if b.Value > 0 {
 			lo, hi = min(lo, int64(b.Value)), max(hi, int64(b.Value)+1)
+		}
+		if b.Without > 0 {
+			lo, hi = min(lo, b.Without), max(hi, b.Without)
 		}
 	}
 	room := max(5, (hi-lo)/8)
@@ -387,7 +448,7 @@ func heat(bars []Bar) Heat {
 
 // Request is something the person at the screen asks for.
 type Request struct {
-	Op string `json:"op"` // order, cancel, cancel-all, flatten, speed, pause, news, dump, reset
+	Op string `json:"op"` // order, large, cancel, cancel-large, cancel-all, flatten, speed, pause, news, dump, reset
 
 	Side     string `json:"side"`
 	Type     string `json:"type"`
@@ -398,6 +459,10 @@ type Request struct {
 	Display  int64  `json:"display"`
 	PostOnly bool   `json:"post_only"`
 
+	// For large orders: see algo.Order.
+	Seconds float64 `json:"seconds"`
+	Patient bool    `json:"patient"`
+
 	ID       uint64  `json:"id"`
 	Speed    float64 `json:"speed"`
 	Paused   bool    `json:"paused"`
@@ -407,10 +472,10 @@ type Request struct {
 }
 
 var reasons = map[engine.Reason]string{
-	engine.BadOrder:     "That order is not valid. Check the size and prices.",
-	engine.UnknownOrder: "That order is no longer working.",
-	engine.WouldCross:   "A post-only order must not trade at once. Choose a price behind the best one.",
-	engine.NotInAuction: "During an auction only plain limit orders and stops are accepted.",
+	engine.BadOrder:     "that order is not valid: check the size and prices",
+	engine.UnknownOrder: "that order is no longer working",
+	engine.WouldCross:   "a post-only order must not trade at once: choose a price behind the best one",
+	engine.NotInAuction: "during an auction only plain limit orders and stops are accepted",
 }
 
 func parseName[T ~uint8](s string, values ...T) (T, error) {
@@ -428,6 +493,10 @@ func (m *Market) Do(r Request) error {
 	switch r.Op {
 	case "order":
 		return m.order(r)
+	case "large":
+		return m.startLarge(r)
+	case "cancel-large":
+		m.stopLarge()
 	case "cancel":
 		return m.submit(engine.Command{Action: engine.Cancel, Owner: sim.You, OrderID: r.ID})
 	case "cancel-all":
@@ -457,8 +526,10 @@ func (m *Market) Do(r Request) error {
 			return errors.New("news can move the value by at most 1,000 basis points")
 		}
 		m.sim.News(r.Bps)
+		m.without.News(r.Bps)
 	case "dump":
 		m.sim.Dump(200_000, 2_000)
+		m.without.Dump(200_000, 2_000)
 	case "reset":
 		if m.journal != nil {
 			return errors.New("this session is being recorded, so it cannot be restarted from here")
@@ -496,6 +567,7 @@ func (m *Market) order(r Request) error {
 }
 
 func (m *Market) cancelAll() error {
+	m.stopLarge()
 	for _, o := range m.sim.Venue.Engine.OrdersOf(sim.You) {
 		if err := m.submit(engine.Command{Action: engine.Cancel, Owner: sim.You, OrderID: o.ID}); err != nil {
 			return err
@@ -507,7 +579,7 @@ func (m *Market) cancelAll() error {
 func (m *Market) submit(c engine.Command) error {
 	events, err := m.sim.Venue.Submit(c)
 	if err != nil {
-		return fmt.Errorf("that could take you past your limit of %s shares, counting your working orders", format.Thousands(m.sim.Venue.Limit(sim.You)))
+		return m.pastLimit()
 	}
 	if len(events) > 0 && events[0].Kind == engine.Rejected {
 		if text, ok := reasons[events[0].Reason]; ok {
@@ -516,6 +588,10 @@ func (m *Market) submit(c engine.Command) error {
 		return fmt.Errorf("rejected: %s", events[0].Reason)
 	}
 	return nil
+}
+
+func (m *Market) pastLimit() error {
+	return fmt.Errorf("that could take you past your limit of %s shares, counting your working orders", format.Thousands(sim.YourLimit))
 }
 
 // Close finishes the journal, if there is one.

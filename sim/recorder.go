@@ -183,6 +183,7 @@ type KindMetrics struct {
 	Traders  int     `json:"traders"`
 	Position int64   `json:"position"`
 	Profit   float64 `json:"profit"`
+	Fees     float64 `json:"fees"`
 	Volume   int64   `json:"volume"`
 
 	// Only from a Recorder.
@@ -253,7 +254,7 @@ func (r *Recorder) Metrics() Metrics {
 func (s *Sim) ByKind() []KindMetrics {
 	mark := s.Mark()
 	sums := map[Kind]*KindMetrics{}
-	profit := map[Kind]ledger.Money{} // added as whole numbers, so order cannot matter
+	profit, fees := map[Kind]ledger.Money{}, map[Kind]ledger.Money{} // added as whole numbers, so order cannot matter
 	for owner, kind := range s.kinds {
 		k := sums[kind]
 		if k == nil {
@@ -265,6 +266,7 @@ func (s *Sim) ByKind() []KindMetrics {
 		k.Volume += a.Volume
 		k.Position += a.Position
 		profit[kind] += a.Equity(mark)
+		fees[kind] += a.FeesPaid
 	}
 	kinds := slices.Clone(Kinds)
 	for _, g := range s.Config.Extra {
@@ -275,7 +277,7 @@ func (s *Sim) ByKind() []KindMetrics {
 	var out []KindMetrics
 	for _, kind := range kinds {
 		if k := sums[kind]; k != nil {
-			k.Profit = profit[kind].Ticks() / 100
+			k.Profit, k.Fees = profit[kind].Ticks()/100, fees[kind].Ticks()/100
 			out = append(out, *k)
 		}
 	}

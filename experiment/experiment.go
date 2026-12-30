@@ -2,6 +2,7 @@
 package experiment
 
 import (
+	"errors"
 	"math"
 	"runtime"
 	"sync"
@@ -38,50 +39,52 @@ func Run(cfg sim.Config, j *journal.Writer) (Session, error) {
 // many processors there are.
 func Repeat(scenario string, n, seconds int, change func(*sim.Config)) ([]sim.Metrics, error) {
 	out := make([]sim.Metrics, n)
-	errs := make([]error, n)
-	slots := make(chan struct{}, runtime.GOMAXPROCS(0))
-	var wg sync.WaitGroup
-	for i := range n {
+	return out, each(n, func(i int) error {
 		cfg, err := sim.NewConfig(scenario, uint64(i+1))
 		if err != nil {
-			return nil, err
+			return err
 		}
 		cfg.Seconds = seconds
 		if change != nil {
 			change(&cfg)
 		}
+		s, err := Run(cfg, nil)
+		out[i] = s.Metrics
+		return err
+	})
+}
+
+// each calls f with every number below n, on all processors.
+func each(n int, f func(i int) error) error {
+	errs := make([]error, n)
+	slots := make(chan struct{}, runtime.GOMAXPROCS(0))
+	var wg sync.WaitGroup
+	for i := range n {
 		wg.Go(func() {
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			var s Session
-			s, errs[i] = Run(cfg, nil)
-			out[i] = s.Metrics
+			errs[i] = f(i)
 		})
 	}
 	wg.Wait()
-	for _, err := range errs {
-		if err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
+	return errors.Join(errs...)
 }
 
 // Estimate is an average with its standard error.
 type Estimate struct{ Mean, Err float64 }
 
-// Average summarises one number across sessions.
-func Average(ms []sim.Metrics, f func(sim.Metrics) float64) Estimate {
-	xs := make([]float64, len(ms))
-	for i, m := range ms {
-		xs[i] = f(m)
+// Average summarises one number across days.
+func Average[Day any](days []Day, f func(Day) float64) Estimate {
+	xs := make([]float64, len(days))
+	for i, d := range days {
+		xs[i] = f(d)
 	}
 	return estimate(xs)
 }
 
 // Difference summarises f(a) - f(b) seed by seed. Pairing the runs removes the
 // luck they share, because the same seed gives the same news and traders.
-func Difference(a, b []sim.Metrics, f func(sim.Metrics) float64) Estimate {
+func Difference[Day any](a, b []Day, f func(Day) float64) Estimate {
 	xs := make([]float64, len(a))
 	for i := range a {
 		xs[i] = f(a[i]) - f(b[i])

@@ -63,6 +63,39 @@ A market maker stops quoting for 20 to 60 seconds when the price has moved too f
 
 Makers who stay buy from the seller until they may not hold any more. Then they undercut each other to pass the shares on, and the price falls with them. In an average crash without halts, the four of them together held 47,775 shares at the worst moment if they never stepped away, and 40,820 if they stepped away as usual. Their limit is 48,000.
 
+## What does it cost to buy a lot of shares?
+
+**Taking an hour cost 92% less than buying as fast as possible. But in that hour the price also moves by itself, for better or worse, and typically 11 times as far as what the slow order cost.**
+
+Someone wants to buy 100,000 shares, about 1.2% of a day's trading, and begins 30 minutes into the day. One large order is quick, but it uses up the waiting orders and pays more and more. Small orders spread over some time let others step in.
+
+In a real market nobody knows exactly what such an order cost, because nobody can see the same day without it. Here each day is played twice, with the same news and the same other traders. The cost is what the buyer paid, fees included, above the price at the same moments of the day without the buyer.
+
+| Time taken | Cost when taking (bp) | Cost when waiting (bp) | Price moves by itself (bp) |
+|---|---:|---:|---:|
+| As fast as possible | 58.8 ± 1.9 | – | 6 |
+| 5 minutes | 21.5 ± 0.5 | 17.9 ± 0.8 | 16 |
+| 20 minutes | 8.2 ± 0.2 | 5.7 ± 0.2 | 32 |
+| 60 minutes | 4.5 ± 0.1 | 2.6 ± 0.1 | 50 |
+
+*Taking* means paying the lowest price that a seller asks. *Waiting* means placing an order at the best price that buyers offer, and paying the seller's price only when the order falls behind its schedule. Over 20 minutes, waiting saved 2.5 ± 0.1 bp. The last column is how far the price typically moved while the shares were bought, on the same days without the buyer (the standard deviation). That helps as often as it hurts.
+
+Even the fastest order took 121 seconds on average. It used up so many waiting orders that it set off 2.0 trading halts, and had to wait for them to end.
+
+![How far buying 100,000 shares pushes the price up](images/large.svg)
+
+When the order over 20 minutes ended, it had pushed the price up by 9.3 ± 0.5 bp. An hour later 3.1 ± 0.5 bp of that was left.
+
+### How much more does a larger order cost?
+
+**Ten times as many shares pushed the price 9.0 ± 1.1 times as far.** In real markets it is about three times: the push grows with the square root of the size, as [a study of every account on the Tokyo Stock Exchange](https://arxiv.org/abs/2411.13965) confirmed. So this market makes very large orders too expensive compared with small ones. Do not use it to guess what a real one would cost.
+
+| Shares bought in 20 minutes | Cost when taking (bp) | Cost when waiting (bp) | Price pushed up by, when taking (bp) |
+|---:|---:|---:|---:|
+| 30,000 | 3.3 ± 0.1 | 1.3 ± 0.1 | 2.8 ± 0.4 |
+| 100,000 | 8.2 ± 0.2 | 5.7 ± 0.2 | 9.3 ± 0.5 |
+| 300,000 | 21.1 ± 0.3 | 17.4 ± 0.5 | 25.6 ± 1.5 |
+
 ## What market makers change
 
 What a taker pays, the effective spread, splits in two: the realised spread is what the other side keeps after 30 seconds, and price impact is how far the price then moves against them.

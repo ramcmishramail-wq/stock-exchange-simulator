@@ -3,6 +3,7 @@ package live
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"math"
 	"reflect"
 	"strings"
@@ -74,6 +75,21 @@ func TestTradingByHand(t *testing.T) {
 
 func (r Request) at(stop int64) Request { r.Stop = stop; return r }
 
+func TestOneNoteForAllTradesOfAnOrder(t *testing.T) {
+	m := open(t, "normal")
+	m.must(t, order("buy", "market", 8_000, 0))
+	s := m.Snapshot(30, 60)
+	want := fmt.Sprintf("Bought 8,000 at %.2f on average", s.You.Entry/100)
+	if len(s.Notes) != 1 || s.Notes[0].Text != want {
+		t.Errorf("notes are %+v, want %q", s.Notes, want)
+	}
+	m.must(t, order("sell", "limit", 100, s.Bids[0].Price))
+	want = fmt.Sprintf("Sold 100 at %.2f", float64(s.Bids[0].Price)/100)
+	if got := m.Snapshot(30, 60).Notes[0].Text; got != want {
+		t.Errorf("the note is %q, want %q", got, want)
+	}
+}
+
 func TestRefusals(t *testing.T) {
 	m := open(t, "normal")
 	last := m.Snapshot(30, 60).Last
@@ -85,7 +101,7 @@ func TestRefusals(t *testing.T) {
 		want string
 	}{
 		{"no size", order("buy", "limit", 0, last), "not valid"},
-		{"too large", order("buy", "limit", 20_000, last), "limit of 10,000"},
+		{"too large", order("buy", "limit", 60_000, last), "limit of 50,000"},
 		{"post-only that trades", post, "post-only"},
 		{"unknown side", order("hold", "limit", 1, last), "unknown option"},
 		{"unknown type", order("buy", "maybe", 1, last), "unknown option"},

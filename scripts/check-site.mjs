@@ -21,6 +21,13 @@ assert.equal(state().time, before.time + 120, "two seconds at 60x are two minute
 assert.equal(request('{"op":"order","side":"buy","type":"market","tif":"gtc","qty":100}'), "");
 assert.equal(state().you.position, 100);
 assert.match(request('{"op":"order","side":"buy","type":"market","tif":"gtc","qty":0}'), /not valid/);
+assert.equal(request('{"op":"large","side":"buy","qty":5000,"seconds":120,"patient":true}'), "");
+for (let i = 0; i < 10; i++) advance(0.1);
+const { large, without } = state().you;
+assert.ok(large.done > 0 && large.done < 5000 && without > 0, "a large order is half done after half its time");
+for (let i = 0; i < 11; i++) advance(0.1);
+assert.equal(state().you.position, 5100);
+assert.match(state().notes[0].text, /^Bought 5,000 at .* the price without you$/);
 assert.match(request("nonsense"), /invalid/);
 console.log("The in-browser build works.");
 process.exit(0);
