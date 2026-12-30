@@ -1,0 +1,132 @@
+# Stock exchange simulator
+
+[![CI](https://github.com/ramcmishramail-wq/stock-exchange-simulator/actions/workflows/ci.yml/badge.svg)](https://github.com/ramcmishramail-wq/stock-exchange-simulator/actions/workflows/ci.yml)
+
+A small but complete stock exchange, written in Go. It has an order book that matches buy and sell
+orders, 107 simulated traders who keep it busy, and a live view in your browser where you can trade
+against them.
+
+![The live view while a crash has halted trading](docs/images/live.png)
+
+## Try it
+
+You need [Go 1.27](https://go.dev/dl/) or newer, and nothing else.
+
+```sh
+git clone https://github.com/ramcmishramail-wq/stock-exchange-simulator
+cd stock-exchange-simulator
+go run ./cmd/exchange serve
+```
+
+Open <http://127.0.0.1:8080>. You can place orders, release good or bad news, or press "Dump 200,000
+shares" to start a crash and watch the exchange halt trading.
+
+## What is inside
+
+- **A matching engine.** It handles limit, market, stop, stop-limit and iceberg orders, opening and
+  closing auctions, and trading halts. It takes about 12 million orders and cancellations a second on
+  one processor core.
+- **Traders with different goals.** Market makers earn the spread, value traders know roughly what the
+  share is worth, momentum traders follow the price, institutions work large orders, and noise traders
+  act at random.
+- **Exact accounts.** Every profit is someone else's loss or a fee, so all accounts plus the exchange's
+  fees must add up to exactly zero. The simulator checks that they do.
+- **A journal.** A whole trading day can be recorded, replayed and checked event by event.
+- **Experiments.** Any setup can be run over many days and compared, with error bars.
+
+It uses only Go's standard library, and the page uses no JavaScript packages.
+
+## Do trading halts soften a crash?
+
+Many exchanges stop trading for a short time when a price falls too fast. To see what that does, a
+seller here dumps 200,000 shares twenty minutes into the day, once under each of three sets of rules.
+These are averages over 40 simulated days, ± one standard error:
+
+| Rules | Worst trade, compared with the share's true value |
+|---|---:|
+| No halts | 9.50% below ± 0.30 |
+| Halts, and traders can see the price the auction is heading for | 2.63% below ± 0.05 |
+| Halts, but that price is hidden | 5.65% below ± 0.11 |
+
+![The price during the same crash under each set of rules](docs/images/crash.svg)
+
+In this market halts made the crash much shallower, and more so when traders could see the auction
+price forming. They only help in a real rush, though: when the same shares were sold at half the
+speed, the worst trade was about 1.3% below the true value under all three sets of rules.
+
+These are simulated traders whose settings I tuned by hand, and the crash was sized to set off the
+halts. So this shows how the mechanism can work, not how much it would help in a real market.
+[The full results](docs/results.md) also cover what market makers change, who makes money, and where
+the simulated prices behave like real ones and where they do not.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `go run ./cmd/exchange serve` | Opens the live market. `--scenario` and `--seed` choose the day |
+| `go run ./cmd/exchange run` | Plays one trading day and prints a summary, in about two seconds |
+| `go run ./cmd/exchange compare normal thin` | Compares setups over ten days each |
+| `go run ./cmd/exchange run --journal day.jsonl.gz` | Records every order of a day |
+| `go run ./cmd/exchange replay day.jsonl.gz` | Replays it and checks that every event is the same |
+| `go run ./cmd/exchange report` | Rebuilds the results page and its charts |
+| `go run ./cmd/exchange bench` | Measures the speed of the matching engine |
+| `scripts/build-site.sh` | Builds a version that runs entirely in the visitor's browser, without a server |
+
+The setups are `normal`, `busy`, `thin`, `no-makers`, `flash-crash`, `flash-crash-no-halt` and
+`flash-crash-blind-halt`.
+
+## Use it in your own program
+
+The matching engine is a package of its own. Prices are whole ticks, so 10,005 is 100.05.
+
+```go
+market := engine.NewEngine(engine.Config{})
+orders := []engine.Command{
+	{Owner: 1, Side: engine.Sell, Price: 10010, Qty: 300},
+	{Owner: 2, Side: engine.Sell, Price: 10005, Qty: 200},
+	{Owner: 3, Side: engine.Buy, Type: engine.Market, Qty: 400},
+}
+for _, order := range orders {
+	for _, event := range market.Apply(order) {
+		if event.Kind == engine.Traded {
+			fmt.Printf("%d shares at %d\n", event.Qty, event.Price)
+		}
+	}
+}
+// 200 shares at 10005
+// 200 shares at 10010
+```
+
+You can also trade from any language over the [HTTP API](docs/api.md). [`examples/bot`](examples/bot/main.go)
+is a small market maker that does this.
+
+## How it is tested
+
+- A second matching engine, written as simply as possible, gets the same random orders. Both must
+  produce exactly the same events. A fuzzer keeps looking for orders that make them differ.
+- Tests check after every command that positions add up to zero and that no money appears or
+  disappears.
+- Every push rebuilds the [results page](docs/results.md) from nothing, and fails if one character
+  differs from the published one.
+- The version that runs in the browser is built and traded in.
+
+```sh
+go test ./...
+```
+
+## Where things are
+
+| Folder | Contents |
+|---|---|
+| `engine` | The order book, order types, auctions and halts |
+| `ledger`, `venue`, `journal` | Accounts, position limits, and recording and replaying |
+| `sim` | The traders, the share's true value, and the measurements |
+| `experiment`, `chart` | Repeated runs, statistics, and the results page |
+| `live`, `web` | The live market, its API and its page |
+| `cmd`, `examples` | The command line tool, the in-browser build, and the example bot |
+
+[How it works](docs/how-it-works.md) explains the rules, the traders and what the simulation leaves out.
+
+## License
+
+[MIT](LICENSE)

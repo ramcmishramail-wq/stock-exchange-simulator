@@ -1,0 +1,273 @@
+package sim
+
+import (
+	"math"
+	"math/rand/v2"
+
+	"github.com/ramcmishramail-wq/stock-exchange-simulator/engine"
+	"github.com/ramcmishramail-wq/stock-exchange-simulator/journal"
+	"github.com/ramcmishramail-wq/stock-exchange-simulator/venue"
+)
+
+// Kind groups traders that follow the same strategy.
+type Kind string
+
+const (
+	KindYou         Kind = "You"
+	KindMaker       Kind = "Market maker"
+	KindValue       Kind = "Value"
+	KindMomentum    Kind = "Momentum"
+	KindNoise       Kind = "Noise"
+	KindInstitution Kind = "Institution"
+	KindSeller      Kind = "Distressed seller"
+)
+
+// Kinds lists every kind in display order.
+var Kinds = []Kind{KindYou, KindMaker, KindValue, KindMomentum, KindNoise, KindInstitution, KindSeller}
+
+// agent is a simulated trader. act is called once per step.
+type agent interface{ act(s *Sim) }
+
+// Sim is a running market. It is not safe for concurrent use.
+type Sim struct {
+	Config Config
+	Venue  *venue.Venue
+
+	step   int64
+	rng    *rand.Rand
+	agents []agent
+	kinds  map[int32]Kind
+
+	logValue float64 // log of the true value, in ticks
+
+	auctionEnds int64 // step at which the open auction uncrosses, 0 if none
+	closed      bool
+	halts       int
+
+	market market
+}
+
+// market is what every trader can see besides the live book. It is refreshed at
+// the start of each step.
+type market struct {
+	mid    float64 // last known mid price, in ticks
+	flow   float64 // all buying minus all selling by aggressors so far, in shares
+	vol    float64 // typical one-second move, in ticks
+	minute [60]float64
+	trades [300]struct{ value, qty float64 } // per second, for the band reference
+	last   float64                           // mid one second ago
+}
+
+// New builds a market. j may be nil to run without a journal.
+func New(cfg Config, j *journal.Writer) *Sim {
+	s := &Sim{
+		Config: cfg,
+		Venue:  venue.New(cfg.Venue(), j),
+		rng:    rand.New(rand.NewPCG(cfg.Seed, 0)),
+		kinds:  make(map[int32]Kind),
+	}
+	// The share opens away from yesterday's close, so the opening auction has
+	// a price to find.
+	s.logValue = math.Log(StartPrice) + s.rng.NormFloat64()*0.005
+	s.market.mid, s.market.last, s.market.vol = StartPrice, StartPrice, 1
+	for i := range s.market.minute {
+		s.market.minute[i] = StartPrice
+	}
+	if cfg.OpenAuction > 0 {
+		s.auctionEnds = int64(cfg.OpenAuction) * StepsPerSecond
+	}
+	s.Venue.Listen(s.observe)
+
+	s.kinds[You] = KindYou
+	s.Venue.SetLimit(You, 10_000)
+	s.add(KindMaker, cfg.Makers, 12_000, newMaker)
+	s.add(KindValue, cfg.Values, 20_000, newValue)
+	s.add(KindMomentum, cfg.Momentum, 4_000, newMomentum)
+	s.add(KindNoise, cfg.Noise, 3_000, newNoise)
+	s.add(KindInstitution, cfg.Institutions, 80_000, newInstitution)
+	if cfg.CrashShares > 0 {
+		s.add(KindSeller, 1, cfg.CrashShares, newSeller)
+	}
+	return s
+}
+
+// add creates n traders of a kind, each with its own account, position limit and
+// random numbers.
+func (s *Sim) add(kind Kind, n int, limit int64, build func(trader) agent) {
+	for range n {
+		id := int32(len(s.kinds)) + You
+		s.kinds[id] = kind
+		s.Venue.SetLimit(id, limit)
+		s.agents = append(s.agents, build(trader{id: id, rng: rand.New(rand.NewPCG(s.Config.Seed, uint64(id)))}))
+	}
+}
+
+// Step advances the market by a tenth of a second. It returns false once the
+// session has closed.
+func (s *Sim) Step() bool {
+	if s.closed {
+		return false
+	}
+	s.step++
+	s.moveValue()
+	s.runSchedule()
+	if s.closed {
+		return false
+	}
+	s.rng.Shuffle(len(s.agents), func(i, j int) { s.agents[i], s.agents[j] = s.agents[j], s.agents[i] })
+	for _, a := range s.agents {
+		a.act(s)
+	}
+	s.refreshMarket()
+	return true
+}
+
+func (s *Sim) moveValue() {
+	c := s.Config
+	s.logValue += s.rng.NormFloat64() * c.ValueVolBps * 1e-4 / math.Sqrt(StepsPerSecond)
+	if s.rng.Float64() < c.NewsPerHour/(3600*StepsPerSecond) {
+		s.logValue += s.rng.NormFloat64() * c.NewsBps * 1e-4
+	}
+}
+
+// runSchedule opens and closes auctions and keeps the price band centred.
+func (s *Sim) runSchedule() {
+	c := s.Config
+	end := int64(c.Seconds) * StepsPerSecond
+	closing := end > 0 && s.step >= end-int64(c.CloseAuction)*StepsPerSecond
+	if s.auctionEnds > 0 && s.step >= s.auctionEnds && !closing {
+		s.auctionEnds = 0
+		s.Venue.Submit(engine.Command{Action: engine.Uncross})
+	}
+	if closing && c.CloseAuction > 0 && s.Venue.Engine.Phase() == engine.Continuous {
+		s.auctionEnds = end
+		s.Venue.Submit(engine.Command{Action: engine.StartAuction})
+	}
+	if end > 0 && s.step >= end {
+		if s.Venue.Engine.Phase() == engine.Auction {
+			s.Venue.Submit(engine.Command{Action: engine.Uncross})
+		}
+		s.auctionEnds, s.closed = 0, true
+		return
+	}
+	// Every 30 seconds the band moves to the average trade price of the last
+	// five minutes, so it follows a drift but not a sudden move.
+	if s.step%(30*StepsPerSecond) == 0 && s.Venue.Engine.Phase() == engine.Continuous {
+		var value, qty float64
+		for _, t := range s.market.trades {
+			value, qty = value+t.value, qty+t.qty
+		}
+		if qty > 0 {
+			s.Venue.Submit(engine.Command{Action: engine.SetReference, Price: int64(math.Round(value / qty))})
+		}
+	}
+}
+
+// observe keeps the shared market picture up to date from engine events.
+func (s *Sim) observe(events []engine.Event) {
+	for i := range events {
+		switch e := &events[i]; {
+		case e.Kind == engine.Traded:
+			t := &s.market.trades[s.Second()%int64(len(s.market.trades))]
+			t.value += float64(e.Price * e.Qty)
+			t.qty += float64(e.Qty)
+			switch e.Aggressor {
+			case engine.Buy:
+				s.market.flow += float64(e.Qty)
+			case engine.Sell:
+				s.market.flow -= float64(e.Qty)
+			}
+		case e.Kind == engine.PhaseChanged && e.Phase == engine.Auction && e.Reason == engine.PriceBand:
+			s.halts++
+			s.auctionEnds = s.step + int64(s.Config.HaltSeconds)*StepsPerSecond
+		case e.Kind == engine.PhaseChanged && e.Phase == engine.Continuous:
+			// The reopening price is the new normal: old trades no longer
+			// say anything about where the band should be.
+			clear(s.market.trades[:])
+		}
+	}
+}
+
+func (s *Sim) refreshMarket() {
+	m := &s.market
+	switch bid, ask := s.Venue.Engine.Best(); {
+	case s.auction() && s.Config.BlindAuctions:
+		if last := s.Venue.Engine.Last(); last > 0 {
+			m.mid = float64(last)
+		}
+	case s.auction(): // the venue publishes where the auction would trade
+		if r := s.Venue.Engine.Indicative(); r.Qty > 0 {
+			m.mid = float64(r.Price)
+		}
+	case bid > 0 && ask > 0:
+		m.mid = float64(bid+ask) / 2
+	case bid > 0: // one side is empty: keep the old mid unless it is now impossible
+		m.mid = max(m.mid, float64(bid))
+	case ask > 0:
+		m.mid = min(m.mid, float64(ask))
+	}
+	if s.step%StepsPerSecond == 0 {
+		move := m.mid - m.last
+		m.vol = math.Sqrt(m.vol*m.vol*(1-1.0/60) + move*move/60)
+		m.last = m.mid
+		sec := s.Second()
+		m.minute[sec%60] = m.mid
+		m.trades[(sec+1)%int64(len(m.trades))] = struct{ value, qty float64 }{}
+	}
+}
+
+// minuteMoveBps is how far the mid has moved in the last minute.
+func (s *Sim) minuteMoveBps() float64 {
+	old := s.market.minute[(s.Second()+1)%60]
+	return (s.market.mid/old - 1) * 1e4
+}
+
+// News changes the share's true value by some basis points. Value traders notice
+// it the next time they look.
+func (s *Sim) News(bps float64) { s.logValue += math.Log1p(bps * 1e-4) }
+
+// Dump makes a distressed seller start selling shares at market now. A dump that
+// is still running grows.
+func (s *Sim) Dump(shares, perSecond int64) {
+	c := &s.Config
+	if c.CrashShares == 0 {
+		s.add(KindSeller, 1, shares, newSeller)
+	}
+	c.CrashAt = int(s.Second())
+	c.CrashShares += shares
+	c.CrashRate = perSecond
+	for owner, kind := range s.kinds {
+		if kind == KindSeller {
+			s.Venue.SetLimit(owner, c.CrashShares)
+		}
+	}
+}
+
+// Second is the simulated time in whole seconds since the session began.
+func (s *Sim) Second() int64 { return s.step / StepsPerSecond }
+
+// Steps is the number of steps taken.
+func (s *Sim) Steps() int64 { return s.step }
+
+// Value is the share's true value in ticks.
+func (s *Sim) Value() float64 { return math.Exp(s.logValue) }
+
+// Mid is the last known mid price in ticks.
+func (s *Sim) Mid() float64 { return s.market.mid }
+
+// Halts is how many times the price band has stopped trading.
+func (s *Sim) Halts() int { return s.halts }
+
+// Closed reports whether the session is over.
+func (s *Sim) Closed() bool { return s.closed }
+
+// AuctionEndsIn is the number of seconds until the running auction uncrosses.
+func (s *Sim) AuctionEndsIn() int64 {
+	if s.auctionEnds == 0 {
+		return 0
+	}
+	return max(0, (s.auctionEnds-s.step+StepsPerSecond-1)/StepsPerSecond)
+}
+
+// KindOf returns the strategy of an account.
+func (s *Sim) KindOf(owner int32) Kind { return s.kinds[owner] }

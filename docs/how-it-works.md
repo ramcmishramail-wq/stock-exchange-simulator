@@ -1,0 +1,112 @@
+# How it works
+
+```mermaid
+flowchart LR
+  T[Simulated traders] --> V
+  U[You, in the browser] --> V
+  V["Venue<br/>position limits"] --> J[(Journal)]
+  V --> E["Matching engine<br/>order book, stops, auctions"]
+  E -- events --> L["Ledger<br/>positions, cash, fees"]
+  E -- events --> S[Live view]
+  E -- events --> M[Measurements]
+```
+
+Every order takes the same path, whoever sent it. The engine handles one command at a time and
+answers with events: accepted, traded, cancelled and so on. Everything else listens to those
+events.
+
+## The matching engine
+
+The engine has no clock, no randomness and no threads. The same commands always give the same
+events. Prices are whole ticks of 0.01 and sizes are whole shares.
+
+**Priority.** The best price trades first. At one price, the oldest order trades first.
+
+| Order | What it does |
+|---|---|
+| Limit | Trades at its price or better, then waits in the book |
+| Market | Trades at any price. What cannot trade is cancelled |
+| Stop | Becomes a market order once the stop price trades |
+| Stop limit | Becomes a limit order once the stop price trades |
+| Immediate or cancel (`ioc`) | A limit order that never waits in the book |
+| Fill or kill (`fok`) | Trades completely at once, or not at all |
+| Post-only | Refused if it would trade at once |
+| Iceberg (`display`) | Shows only part of its size. Each time that part is used up, the next part joins the back of the queue |
+
+**Changing an order.** Making an order smaller at the same price keeps its place in the queue. Any
+other change sends it to the back, as a new order would be.
+
+**Trading with yourself.** If your new order would meet your own resting order, the resting one is
+cancelled. This does not apply in auctions.
+
+**Stops.** Stops that a trade sets off run oldest first, after the order that set them off has
+finished. Their own trades can set off more.
+
+### Auctions
+
+The market opens and closes with an auction. Orders collect without trading, and then everything
+that can trade does so at one price. That price is chosen by these rules, in order:
+
+1. the price that trades the most shares;
+2. the price that leaves the smallest imbalance between buyers and sellers;
+3. if buyers are left over at every remaining price, the highest one; if sellers are, the lowest;
+4. the price closest to the reference price.
+
+### Trading halts
+
+The reference price is the average trade price of the last five minutes, updated every 30 seconds.
+A trade more than 2% away from it does not happen. Instead, trading stops, an auction runs for 60
+seconds, and its price becomes the new reference. While an auction runs, only plain limit orders
+and stops are accepted, and stops wait until trading reopens.
+
+### Inside the book
+
+Each side is a sorted list of price levels with the best price last, because that is where nearly
+everything happens. Each level is a linked list of orders, and a map finds an order by its ID. So
+cancelling a waiting order takes constant time unless it empties a price level.
+
+## Money
+
+Money is stored as whole millionths of a tick, so a fee of one part per million on one share is
+exact and no money is ever rounded away. Two sums must therefore be exactly zero at all times: all
+positions, and all cash plus the exchange's fee income. Tests check this after every command.
+
+Someone whose order was waiting in the book earns 0.2 basis points of the trade. Whoever trades with
+them pays 0.3. Auction trades are free.
+
+Every account starts at zero and can go short. A position limit, checked before an order reaches the
+engine, counts working orders as if they had all traded.
+
+## The journal
+
+With `--journal`, every command is written to a file before it is applied, and the file ends with a
+SHA-256 digest of all events. `exchange replay` feeds the commands to a new engine and compares the
+digests, so a change to the engine that alters a single event is noticed.
+
+Replaying a journal gives the same result on any computer, because it only uses whole numbers. The
+simulated traders use floating point, so the same seed gives the same day on the same kind of
+processor, but not always across different kinds.
+
+## The simulated traders
+
+Time moves in steps of a tenth of a second. In each step the traders act one after another in a random
+order. The share has a true value that wanders and sometimes jumps on news. Only the value traders can
+estimate it.
+
+| Trader | Count | What it does |
+|---|---:|---|
+| Market maker | 4 | Quotes five prices on each side. Raises its estimate when others buy and lowers it when they sell, leans its quotes against its own position, and quotes wider when the price is jumpy. Stops quoting for a while after a very large move |
+| Value | 24 | Has its own imperfect estimate of the true value, buys below it and sells above it, and wants a better price when the market is jumpy |
+| Momentum | 16 | Follows the difference between a fast and a slow average of the price, with a stop order for protection |
+| Noise | 60 | Buys and sells at random |
+| Institution | 3 | Works large orders over 5 to 20 minutes with icebergs, and crosses the spread when it falls behind schedule |
+
+To add your own, write a type with an `act(s *Sim)` method in `sim/traders.go` and add it in `sim.New`.
+To trade from outside the program, use the [HTTP API](api.md).
+
+## What it leaves out
+
+- There is one share and one exchange, so nothing competes on price elsewhere.
+- Every trader sees the market at the same speed. Real firms race each other by microseconds.
+- Traders do not learn or change their strategy, and no one goes bankrupt.
+- The settings were tuned by hand to look plausible. They were not fitted to data from a real market.

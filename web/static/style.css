@@ -1,0 +1,153 @@
+:root {
+  color-scheme: dark;
+  --ground: #0b1433;
+  --panel: #131e45;
+  --line: #2a3766;
+  --ink: #f3f5fc;
+  --soft: #a9b4d8;
+  --buy: #2fb0b5;
+  --sell: #f2603f;
+  --you: #f7e463;
+  --action: #3b4fd8;
+}
+* { box-sizing: border-box; min-width: 0; }
+body {
+  margin: 0; background: var(--ground); color: var(--ink); overflow-x: clip;
+  font: 15px/1.45 "Red Hat Text", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+h1, h2, h3, p, dl, dd, ul, ol, fieldset { margin: 0; padding: 0; border: 0; }
+h1 { font-size: 17px; font-weight: 600; }
+h2 { font-size: 16px; font-weight: 600; }
+h3 { font-size: 14px; font-weight: 600; color: var(--soft); margin-top: 14px; }
+ul, ol { list-style: none; }
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.hint { color: var(--soft); font-size: 13px; }
+
+header {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px;
+  padding: 12px clamp(14px, 2vw, 24px); border-bottom: 1px solid var(--line);
+}
+.quote { display: flex; align-items: baseline; gap: 10px; }
+#last { font-size: 32px; line-height: 1.05; font-weight: 700; font-variant-numeric: tabular-nums; }
+#change { font-variant-numeric: tabular-nums; }
+#state { padding: 4px 12px; border-radius: 99px; background: var(--panel); font-size: 14px; }
+#state.stopped { background: var(--you); color: #191919; font-weight: 600; }
+#clock { color: var(--soft); font-variant-numeric: tabular-nums; }
+.controls { display: flex; gap: 10px; margin-left: auto; }
+
+main {
+  display: grid; gap: 1px; background: var(--line);
+  grid-template-columns: minmax(0, 1fr) 270px 300px;
+  grid-template-areas: "price book ticket" "price book you" "kinds tape you" "setup tape you";
+  grid-template-rows: auto auto auto 1fr;
+}
+section { background: var(--ground); padding: 14px clamp(14px, 1.4vw, 20px); }
+.price { grid-area: price; display: flex; flex-direction: column; gap: 10px; }
+.ticket { grid-area: ticket; }
+.book { grid-area: book; }
+.you { grid-area: you; }
+.you .bar { gap: 8px; }
+.you .bar button { padding-inline: 10px; font-size: 14px; }
+.tape { grid-area: tape; }
+.kinds { grid-area: kinds; }
+.setup { grid-area: setup; }
+
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+.bar h2 { margin-right: auto; }
+.bar label { color: var(--soft); font-size: 14px; }
+.shake span { color: var(--soft); font-size: 14px; }
+.plot { position: relative; flex: 1; min-height: 380px; }
+#chart { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: pan-y; }
+#tip {
+  position: absolute; top: 6px; pointer-events: none; padding: 8px 12px; border-radius: 8px;
+  background: var(--panel); border: 1px solid var(--line); font-size: 13px; white-space: pre; font-variant-numeric: tabular-nums;
+}
+
+button, select, input:not([type=radio], [type=checkbox]) {
+  font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 8px; min-height: 38px; padding: 6px 12px;
+}
+input:not([type=radio], [type=checkbox]), form select { font-size: 16px; }
+button { cursor: pointer; }
+button:hover, select:hover { border-color: var(--soft); }
+:focus-visible, input:focus-visible + span { outline: 2px solid var(--you); outline-offset: 2px; }
+input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--action); vertical-align: -4px; margin: 0 4px 0 0; }
+
+#speed, .sides { display: flex; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); }
+#speed label, .sides label { flex: 1 0 auto; position: relative; }
+#speed input, .sides input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+#speed span, .sides span { display: block; min-height: 36px; padding: 7px 12px; text-align: center; background: var(--panel); }
+#speed input:checked + span { background: var(--action); }
+.sides .buy input:checked + span { background: var(--buy); color: #06102b; font-weight: 600; }
+.sides .sell input:checked + span { background: var(--sell); color: #06102b; font-weight: 600; }
+#speed input:focus-visible + span, .sides input:focus-visible + span { outline-offset: -3px; }
+
+form { display: grid; gap: 10px; margin-top: 10px; }
+#reset { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; align-items: end; }
+#reset .hint { grid-column: 1 / -1; }
+form label { display: grid; gap: 4px; color: var(--soft); font-size: 14px; }
+form label.check { display: block; }
+form input:not([type=radio], [type=checkbox]), form select { width: 100%; }
+details { display: grid; gap: 10px; }
+details[open] { padding-bottom: 4px; }
+details > label { margin-top: 10px; }
+summary { cursor: pointer; color: var(--soft); font-size: 14px; padding: 4px 0; }
+[data-for][hidden] { display: none; }
+#send { font-weight: 600; color: #06102b; min-height: 44px; border: 0; }
+#send.buy { background: var(--buy); }
+#send.sell { background: var(--sell); }
+#error { color: var(--you); font-size: 14px; }
+#error:empty { display: none; }
+
+table { width: 100%; border-collapse: collapse; margin-top: 8px; font-variant-numeric: tabular-nums; font-size: 14px; }
+th { font-weight: 400; color: var(--soft); font-size: 13px; text-align: right; padding: 2px 0; }
+td { text-align: right; padding: 2px 0; white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+.book tbody tr { height: 25px; }
+.book td { padding-inline: 6px; }
+.book th { padding-inline: 6px; }
+#asks tr, #bids tr { cursor: pointer; background: linear-gradient(to left, var(--shade) var(--size, 0%), transparent var(--size, 0%)); }
+#asks tr { --shade: color-mix(in srgb, var(--sell) 34%, transparent); }
+#bids tr { --shade: color-mix(in srgb, var(--buy) 34%, transparent); }
+#asks tr:hover, #bids tr:hover { background-color: var(--panel); }
+#asks tr:empty, #bids tr:empty { cursor: default; }
+.mine td:first-child { color: var(--you); font-weight: 600; }
+#gap td { text-align: center; color: var(--soft); font-size: 13px; border-block: 1px solid var(--line); }
+.tape tr.sell td:nth-child(2)::before { content: "▼ "; color: var(--sell); font-size: 11px; }
+.tape tr.buy td:nth-child(2)::before { content: "▲ "; color: var(--buy); font-size: 11px; }
+.tape tr.none td:nth-child(2)::before { content: "● "; color: var(--soft); font-size: 11px; }
+.tape tr.yours { color: var(--you); }
+
+dl { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; margin-top: 10px; }
+dt { color: var(--soft); font-size: 13px; }
+dd { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#orders li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; font-size: 14px; }
+#orders button { min-height: 32px; padding: 2px 10px; font-size: 13px; }
+#orders li.empty, #notes li.empty { color: var(--soft); }
+#notes { max-height: 122px; overflow-y: auto; font-size: 14px; }
+#notes time { color: var(--soft); margin-right: 8px; font-variant-numeric: tabular-nums; }
+
+.kinds td.wide, .kinds th.wide { width: 54%; padding-left: 20px; }
+.pl { position: relative; height: 22px; }
+.pl i { position: absolute; top: 4px; bottom: 4px; border-radius: 0 4px 4px 0; background: var(--buy); }
+.pl.loss i { border-radius: 4px 0 0 4px; background: var(--sell); }
+.pl::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--soft); }
+.pl b { position: absolute; font-weight: 400; line-height: 22px; }
+
+@media (max-width: 1100px) {
+  main {
+    grid-template-columns: minmax(0, 1fr) 290px;
+    grid-template-areas: "price ticket" "price you" "book you" "book tape" "kinds tape" "setup tape";
+    grid-template-rows: none;
+  }
+}
+@media (max-width: 700px) {
+  main { display: flex; flex-direction: column; }
+  .book { order: 2; } .ticket { order: 1; } .you { order: 3; } .kinds { order: 4; } .tape { order: 5; } .setup { order: 6; }
+  .plot { flex: none; height: 300px; min-height: 0; }
+  .controls { margin-left: 0; width: 100%; }
+  #speed { flex: 1; }
+  button, select, input:not([type=radio], [type=checkbox]) { min-height: 44px; }
+  #speed span, .sides span { min-height: 42px; padding-block: 10px; }
+  .deep { display: none; }
+}

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 300" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" role="img" aria-label="Average profit per day by type of trader">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="24.0" y="30.0" font-size="17" fill="#191919" text-anchor="start" font-weight="600">Average profit per day by type of trader</text>
+<text x="24.0" y="50.0" font-size="13" fill="#666666" text-anchor="start" font-weight="400">Normal scenario, 40 days. The line across each bar is ± one standard error.</text>
+<text x="24.0" y="86.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">Market maker</text>
+<path d="M489.4 72.0h48.6q4.0 0 4.0 4.0v12.0q0 4.0 -4.0 4.0h-48.6z" fill="#257de0"/>
+<line x1="540.4" x2="543.6" y1="82.0" y2="82.0" stroke="#191919" stroke-width="1.5"/>
+<text x="551.6" y="86.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">31,035</text>
+<text x="24.0" y="122.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">Value</text>
+<path d="M489.4 108.0h244.2q4.0 0 4.0 4.0v12.0q0 4.0 -4.0 4.0h-244.2z" fill="#257de0"/>
+<line x1="719.1" x2="756.0" y1="118.0" y2="118.0" stroke="#191919" stroke-width="1.5"/>
+<text x="764.0" y="122.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">146,435</text>
+<text x="24.0" y="158.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">Momentum</text>
+<path d="M489.4 144.0h7.1q4.0 0 4.0 4.0v12.0q0 4.0 -4.0 4.0h-7.1z" fill="#257de0"/>
+<line x1="498.9" x2="502.2" y1="154.0" y2="154.0" stroke="#191919" stroke-width="1.5"/>
+<text x="510.2" y="158.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">6,574</text>
+<text x="24.0" y="194.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">Noise</text>
+<path d="M489.4 180.0h-220.1q-4.0 0 -4.0 4.0v12.0q0 4.0 4.0 4.0h220.1z" fill="#ec4647"/>
+<line x1="260.0" x2="270.6" y1="190.0" y2="190.0" stroke="#191919" stroke-width="1.5"/>
+<text x="252.0" y="194.0" font-size="13" fill="#191919" text-anchor="end" font-weight="400">-132,221</text>
+<text x="24.0" y="230.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">Institution</text>
+<path d="M489.4 216.0h-98.3q-4.0 0 -4.0 4.0v12.0q0 4.0 4.0 4.0h98.3z" fill="#ec4647"/>
+<line x1="368.9" x2="405.2" y1="226.0" y2="226.0" stroke="#191919" stroke-width="1.5"/>
+<text x="360.9" y="230.0" font-size="13" fill="#191919" text-anchor="end" font-weight="400">-60,381</text>
+<text x="24.0" y="266.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">The exchange (fees)</text>
+<path d="M489.4 252.0h10.5q4.0 0 4.0 4.0v12.0q0 4.0 -4.0 4.0h-10.5z" fill="#257de0"/>
+<line x1="503.8" x2="504.0" y1="262.0" y2="262.0" stroke="#191919" stroke-width="1.5"/>
+<text x="512.0" y="266.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">8,557</text>
+<line x1="489.4" x2="489.4" y1="66.0" y2="286.0" stroke="#666666"/>
+</svg>

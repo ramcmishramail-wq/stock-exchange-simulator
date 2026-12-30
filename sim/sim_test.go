@@ -1,0 +1,226 @@
+package sim
+
+import (
+	"bytes"
+	"math"
+	"testing"
+
+	"github.com/ramcmishramail-wq/stock-exchange-simulator/engine"
+	"github.com/ramcmishramail-wq/stock-exchange-simulator/journal"
+)
+
+const hour = 3600
+
+func config(t testing.TB, name string, seed uint64, seconds int) Config {
+	t.Helper()
+	c, err := NewConfig(name, seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Seconds = seconds
+	return c
+}
+
+func play(t testing.TB, c Config) (*Sim, Metrics) {
+	t.Helper()
+	s := New(c, nil)
+	r := Record(s)
+	for s.Step() {
+		r.Sample()
+	}
+	return s, r.Metrics()
+}
+
+func TestSameSeedSameDay(t *testing.T) {
+	digest := func(seed uint64) string {
+		s, _ := play(t, config(t, "flash-crash", seed, hour))
+		return s.Venue.Digest().String()
+	}
+	first := digest(1)
+	if digest(1) != first {
+		t.Error("the same seed gave two different days")
+	}
+	if digest(2) == first {
+		t.Error("two seeds gave the same day")
+	}
+}
+
+func TestEveryScenarioBalances(t *testing.T) {
+	names, _ := Scenarios()
+	for _, name := range names {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, m := play(t, config(t, name, 3, hour))
+			if err := s.Venue.Ledger.Check(); err != nil {
+				t.Fatal(err)
+			}
+			if !s.Closed() || s.Venue.Engine.Phase() != engine.Continuous {
+				t.Error("the session did not close cleanly")
+			}
+			for _, a := range s.Venue.Ledger.Accounts() {
+				if limit := s.Venue.Limit(a.Owner); abs(a.Position) > limit {
+					t.Errorf("%s %d holds %d, over the limit of %d", s.KindOf(a.Owner), a.Owner, a.Position, limit)
+				}
+			}
+			var profit float64
+			for _, k := range m.Kinds {
+				profit += k.Profit
+			}
+			if total := profit + m.VenueIncome; math.Abs(total) > 0.01 {
+				t.Errorf("profits and fees add up to %v", total)
+			}
+			if d := m.EffectiveSpread - m.RealisedSpread - m.PriceImpact; math.Abs(d) > 1e-6 {
+				t.Errorf("effective spread is not realised spread plus impact: off by %v", d)
+			}
+		})
+	}
+}
+
+// A trader's strategy should never send something the venue has to refuse, apart
+// from a quote that the market moved through while it was being placed.
+func TestTradersSendValidOrders(t *testing.T) {
+	for _, name := range []string{"normal", "flash-crash"} {
+		s := New(config(t, name, 1, hour), nil)
+		s.Venue.Listen(func(events []engine.Event) {
+			for _, e := range events {
+				if e.Kind == engine.Rejected && e.Reason != engine.WouldCross {
+					t.Fatalf("%s: %s sent an order that was refused: %s", name, s.KindOf(e.Owner), e.Reason)
+				}
+			}
+		})
+		for s.Step() {
+		}
+	}
+}
+
+func TestNormalMarketIsHealthy(t *testing.T) {
+	_, m := play(t, config(t, "normal", 5, 2*hour))
+	check := func(name string, got, lo, hi float64) {
+		if got < lo || got > hi {
+			t.Errorf("%s is %.3g, expected %.3g to %.3g", name, got, lo, hi)
+		}
+	}
+	check("quoted spread", m.QuotedSpread, 1, 4)
+	check("pricing error", m.PricingError, 0, 20)
+	check("daily volatility", m.DailyVol, 0.005, 0.03)
+	check("time without a bid or an ask", m.OneSided, 0, 0.01)
+	check("halts", float64(m.Halts), 0, 0)
+	if m.Trades == 0 || m.TopSize == 0 {
+		t.Error("nothing traded")
+	}
+}
+
+// This is the headline result, so a change that breaks it should be noticed.
+func TestHaltsSoftenTheCrash(t *testing.T) {
+	const seeds = 4
+	var none, visible float64
+	for seed := range uint64(seeds) {
+		_, a := play(t, config(t, "flash-crash-no-halt", seed+1, hour))
+		_, b := play(t, config(t, "flash-crash", seed+1, hour))
+		if a.Halts != 0 || b.Halts == 0 {
+			t.Fatalf("seed %d: %d halts with halts off, %d with halts on", seed+1, a.Halts, b.Halts)
+		}
+		none, visible = none+a.WorstTrade/seeds, visible+b.WorstTrade/seeds
+	}
+	if visible > none/2 {
+		t.Errorf("worst trade was %.0f bp below value with halts and %.0f bp without", visible, none)
+	}
+}
+
+func TestJournalOfAWholeSession(t *testing.T) {
+	c := config(t, "flash-crash", 2, hour)
+	var buf bytes.Buffer
+	s := New(c, journal.NewWriter(&buf, c.Venue().Engine))
+	for s.Step() {
+	}
+	if err := s.Venue.Close(); err != nil {
+		t.Fatal(err)
+	}
+	res, err := journal.Replay(&buf, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Complete || res.Digest != s.Venue.Digest().String() {
+		t.Error("the replay is not the session that was recorded")
+	}
+}
+
+func TestNewsReachesThePrice(t *testing.T) {
+	run := func(bps float64) float64 {
+		s := New(config(t, "normal", 4, 0), nil)
+		for range 10 * 60 * StepsPerSecond {
+			s.Step()
+		}
+		s.News(bps)
+		for range 10 * 60 * StepsPerSecond {
+			s.Step()
+		}
+		return s.Mid()
+	}
+	calm := run(0)
+	if up := run(100) / calm; up < 1.007 || up > 1.013 {
+		t.Errorf("news worth +1%% moved the price by %.2f%%", (up-1)*100)
+	}
+	if down := run(-100) / calm; down < 0.987 || down > 0.993 {
+		t.Errorf("news worth -1%% moved the price by %.2f%%", (down-1)*100)
+	}
+}
+
+func TestDump(t *testing.T) {
+	s := New(config(t, "normal", 1, 0), nil)
+	for range 5 * 60 * StepsPerSecond {
+		s.Step()
+	}
+	s.Dump(20_000, 1000)
+	s.Dump(10_000, 1000)
+	for range 5 * 60 * StepsPerSecond {
+		s.Step()
+	}
+	for _, k := range s.ByKind() {
+		if k.Kind == KindSeller {
+			if k.Position != -30_000 || k.Traders != 1 {
+				t.Fatalf("seller sold %d with %d accounts, want 30,000 with 1", -k.Position, k.Traders)
+			}
+			return
+		}
+	}
+	t.Fatal("no seller appeared")
+}
+
+func TestUnknownScenario(t *testing.T) {
+	if _, err := NewConfig("nope", 1); err == nil {
+		t.Fatal("expected an error")
+	}
+}
+
+func TestStatistics(t *testing.T) {
+	sd, kurt := moments([]float64{-1, 1, math.NaN(), -1, 1})
+	if sd != 1 || kurt != -2 { // a fair coin has excess kurtosis -2
+		t.Errorf("moments = %v, %v", sd, kurt)
+	}
+	alternating := make([]float64, 1000)
+	for i := range alternating {
+		alternating[i] = float64(i%2*2 - 1)
+	}
+	if a := autocorrelation(alternating, 1, 1); math.Abs(a+1) > 1e-9 {
+		t.Errorf("alternating series has lag-1 autocorrelation %v, want -1", a)
+	}
+	if a := autocorrelation(alternating, 1, 2); math.Abs(a) > 1e-9 {
+		t.Errorf("average of lags 1 and 2 is %v, want 0", a)
+	}
+	if autocorrelation([]float64{3, 3, 3}, 1, 1) != 0 {
+		t.Error("a constant series should give 0")
+	}
+}
+
+func BenchmarkSimulatedMinute(b *testing.B) {
+	s := New(config(b, "normal", 1, 0), nil)
+	for range 60 * 60 * StepsPerSecond {
+		s.Step()
+	}
+	for b.Loop() {
+		for range 60 * StepsPerSecond {
+			s.Step()
+		}
+	}
+}

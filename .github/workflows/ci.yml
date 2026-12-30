@@ -1,0 +1,38 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Formatting
+        run: test -z "$(gofmt -l . | tee /dev/stderr)"
+      - run: go vet ./...
+      - run: go test ./...
+      - name: Look for data races
+        run: go test -race -short ./...
+      - name: Try random orders against the reference engine
+        run: go test ./engine -run '^$' -fuzz FuzzAgainstModel -fuzztime 30s -fuzzminimizetime 20x
+      - name: Build the in-browser version and trade in it
+        run: |
+          scripts/build-site.sh site
+          node scripts/check-site.mjs site
+  results:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Rebuild the results
+        run: go run ./cmd/exchange report
+      - name: Check that the published results are these results
+        run: git diff --exit-code docs

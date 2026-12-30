@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stock exchange simulator</title>
+<meta name="claude:search" content="A live stock exchange simulator. Watch an order book match orders from about a hundred simulated traders on a candlestick chart, trade against them with market, limit, stop and iceberg orders, and set off news or a crash to see trading halt and reopen. A dark trading-terminal screen with a chart, order book, trade tape and order form.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Stock exchange simulator</h1>
+  <div class="quote">
+    <strong id="last">–</strong>
+    <span id="change"></span>
+  </div>
+  <p id="state" role="status">Opening the market…</p>
+  <p id="clock"></p>
+  <div class="controls">
+    <button id="pause" type="button">Pause</button>
+    <fieldset id="speed">
+      <legend class="hidden">Speed</legend>
+      <label><input type="radio" name="speed" value="1"><span>1×</span></label>
+      <label><input type="radio" name="speed" value="10"><span>10×</span></label>
+      <label><input type="radio" name="speed" value="60"><span>60×</span></label>
+      <label><input type="radio" name="speed" value="120"><span>120×</span></label>
+    </fieldset>
+  </div>
+</header>
+
+<main>
+  <section class="price" aria-labelledby="price-title">
+    <div class="bar">
+      <h2 id="price-title">Price</h2>
+      <label>Each candle
+        <select id="bar">
+          <option value="10">10 seconds</option>
+          <option value="30" selected>30 seconds</option>
+          <option value="60">1 minute</option>
+          <option value="300">5 minutes</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="truth"> Show the true value</label>
+    </div>
+    <div class="plot">
+      <canvas id="chart" role="img" aria-label="Candlestick chart of the price"></canvas>
+      <div id="tip" hidden></div>
+    </div>
+    <div class="bar shake">
+      <span>Shake the market:</span>
+      <button type="button" data-request='{"op":"news","bps":60}'>Good news</button>
+      <button type="button" data-request='{"op":"news","bps":-60}'>Bad news</button>
+      <button type="button" data-request='{"op":"dump"}'>Dump 200,000 shares</button>
+    </div>
+  </section>
+
+  <section class="ticket" aria-labelledby="ticket-title">
+    <h2 id="ticket-title">Place an order</h2>
+    <form id="order" novalidate>
+      <fieldset class="sides">
+        <legend class="hidden">Side</legend>
+        <label class="buy"><input type="radio" name="side" value="buy" checked><span>Buy</span></label>
+        <label class="sell"><input type="radio" name="side" value="sell"><span>Sell</span></label>
+      </fieldset>
+      <label>Type
+        <select id="type">
+          <option value="limit">Limit</option>
+          <option value="market">Market</option>
+          <option value="stop">Stop</option>
+          <option value="stop-limit">Stop limit</option>
+        </select>
+      </label>
+      <label>Shares <input id="qty" type="number" inputmode="numeric" min="1" step="1" value="500"></label>
+      <label data-for="limit stop-limit">Limit price <input id="price" type="number" inputmode="decimal" min="0.01" step="0.01"></label>
+      <label data-for="stop stop-limit">Stop price <input id="stop" type="number" inputmode="decimal" min="0.01" step="0.01"></label>
+      <details data-for="limit stop-limit">
+        <summary>More options</summary>
+        <label>If it cannot trade at once
+          <select id="tif">
+            <option value="gtc">Wait in the book</option>
+            <option value="ioc">Cancel the rest</option>
+            <option value="fok">Fill it all or cancel</option>
+          </select>
+        </label>
+        <label>Show only this many shares <input id="display" type="number" inputmode="numeric" min="0" step="1" placeholder="All"></label>
+        <label class="check"><input type="checkbox" id="post"> Never trade at once (post-only)</label>
+      </details>
+      <button id="send" class="buy">Buy</button>
+      <p id="error" role="alert"></p>
+    </form>
+  </section>
+
+  <section class="book" aria-labelledby="book-title">
+    <h2 id="book-title">Order book</h2>
+    <table>
+      <thead><tr><th>Price</th><th>Shares</th><th>Orders</th></tr></thead>
+      <tbody id="asks"></tbody>
+      <tbody><tr id="gap"><td colspan="3"></td></tr></tbody>
+      <tbody id="bids"></tbody>
+    </table>
+    <p class="hint">Tap a price to use it in your order.</p>
+  </section>
+
+  <section class="you" aria-labelledby="you-title">
+    <div class="bar">
+      <h2 id="you-title">Your account</h2>
+      <button type="button" data-request='{"op":"flatten"}'>Close everything</button>
+    </div>
+    <dl>
+      <div><dt>Profit</dt><dd id="profit">0.00</dd></div>
+      <div><dt>Position</dt><dd id="position">0</dd></div>
+      <div><dt>Average entry</dt><dd id="entry">–</dd></div>
+      <div><dt>Fees paid</dt><dd id="fees">0.00</dd></div>
+    </dl>
+    <h3>Working orders</h3>
+    <ul id="orders"></ul>
+    <h3>What happened</h3>
+    <ol id="notes"></ol>
+  </section>
+
+  <section class="tape" aria-labelledby="tape-title">
+    <h2 id="tape-title">Latest trades</h2>
+    <table>
+      <thead><tr><th>Time</th><th>Price</th><th>Shares</th></tr></thead>
+      <tbody id="tape"></tbody>
+    </table>
+  </section>
+
+  <section class="kinds" aria-labelledby="kinds-title">
+    <h2 id="kinds-title">Who is making money</h2>
+    <p class="hint">Profit since the market opened. Together with the exchange's fees it always adds up to zero.</p>
+    <table>
+      <thead><tr><th>Trader</th><th>Position</th><th class="wide">Profit</th></tr></thead>
+      <tbody id="kinds"></tbody>
+    </table>
+  </section>
+
+  <section class="setup" aria-labelledby="setup-title">
+    <h2 id="setup-title">Start another market</h2>
+    <form id="reset">
+      <label>Scenario
+        <select id="scenario">
+          <option value="normal">Normal day</option>
+          <option value="busy">Busy day with news</option>
+          <option value="thin">One market maker</option>
+          <option value="no-makers">No market makers</option>
+          <option value="flash-crash">Flash crash, with trading halts</option>
+          <option value="flash-crash-no-halt">Flash crash, no halts</option>
+          <option value="flash-crash-blind-halt">Flash crash, halts with a hidden auction price</option>
+        </select>
+      </label>
+      <label>Seed <input id="seed" type="number" inputmode="numeric" min="0" step="1" value="1"></label>
+      <button>Start</button>
+      <p class="hint">The same seed always gives the same traders and news. In the crash scenarios the selling starts at 0:20:00.</p>
+    </form>
+  </section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

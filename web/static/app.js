@@ -1,0 +1,269 @@
+import { connect } from "./connect.js";
+import { drawChart, barAt } from "./chart.js";
+
+const $ = (id) => document.getElementById(id);
+const view = { bar: 30, count: 90 };
+let state; // the latest snapshot
+let hover = null; // pointer position over the chart
+
+// --- Formatting -------------------------------------------------------------
+
+const money = (x, digits = 2) => {
+  const text = Math.abs(x).toLocaleString("en", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return x < 0 && /[1-9]/.test(text) ? `−${text}` : text;
+};
+const signed = (x, digits) => (x > 0 ? "+" : "") + money(x, digits);
+const price = (ticks) => (ticks / 100).toFixed(2);
+const whole = (n) => money(n, 0);
+const pad = (n) => String(n).padStart(2, "0");
+const clock = (s) => `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`;
+
+const set = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+
+function make(tag, props = {}, ...children) {
+  const el = Object.assign(document.createElement(tag), props);
+  el.append(...children);
+  return el;
+}
+
+// --- Talking to the market ----------------------------------------------------
+
+const market = connect(view, (next) => { state = next; render(); }, (message) => {
+  if (message) {
+    $("state").textContent = message;
+    $("state").className = "stopped";
+  }
+});
+
+async function request(body) {
+  const error = await market.request(body);
+  $("error").textContent = error;
+  return !error;
+}
+
+// --- Rows that are reused, so that updating ten times a second stays cheap ----
+
+const DEPTH = 12;
+function bookRows(body, side) {
+  return Array.from({ length: DEPTH }, (_, i) => {
+    const row = make("tr", { className: i >= 6 ? "deep" : "" }, make("td"), make("td"), make("td"));
+    row.addEventListener("click", () => {
+      const level = state?.[side][i];
+      if (!level) return;
+      if ($("type").value === "market") $("type").value = "limit";
+      $($("type").value === "stop" ? "stop" : "price").value = price(level.price);
+      showFields();
+    });
+    side === "asks" ? body.prepend(row) : body.append(row);
+    return row;
+  });
+}
+const askRows = bookRows($("asks"), "asks");
+const bidRows = bookRows($("bids"), "bids");
+const tapeRows = Array.from({ length: 16 }, () => {
+  const row = make("tr", {}, make("td"), make("td"), make("td"));
+  $("tape").append(row);
+  return row;
+});
+
+function renderBook() {
+  const most = Math.max(1, ...state.asks.map((l) => l.qty), ...state.bids.map((l) => l.qty));
+  for (const [rows, levels] of [[askRows, state.asks], [bidRows, state.bids]]) {
+    rows.forEach((row, i) => {
+      const level = levels[i];
+      set(row.cells[0], level ? price(level.price) : "");
+      set(row.cells[1], level ? whole(level.qty) : "");
+      set(row.cells[2], level ? String(level.orders) : "");
+      row.style.setProperty("--size", level ? `${(level.qty / most) * 100}%` : "0%");
+      row.classList.toggle("mine", !!level?.yours);
+      row.title = level?.yours ? `${whole(level.yours)} of these are yours` : "";
+    });
+  }
+  const { bids, asks, indicative } = state;
+  let text = "No spread: one side is empty";
+  if (state.auction) {
+    text = indicative.qty ? `Auction would trade ${whole(indicative.qty)} at ${price(indicative.price)}` : "No auction price yet";
+    if (state.scenario === "flash-crash-blind-halt") text = "The auction price is hidden";
+  } else if (bids.length && asks.length) {
+    text = `Spread ${price(asks[0].price - bids[0].price)}`;
+  }
+  set($("gap").cells[0], text);
+}
+
+function renderTape() {
+  tapeRows.forEach((row, i) => {
+    const t = state.tape[i];
+    row.className = t ? `${t.s}${t.y ? " yours" : ""}` : "";
+    set(row.cells[0], t ? clock(t.t) : "");
+    set(row.cells[1], t ? price(t.p) : "");
+    set(row.cells[2], t ? whole(t.q) : "");
+  });
+}
+
+function renderKinds() {
+  const rows = state.kinds.map((k) => ({ name: k.traders > 1 ? `${k.kind} (${k.traders})` : k.kind, position: k.position, profit: k.profit }));
+  rows.push({ name: "Exchange fees", position: null, profit: state.fees });
+  const body = $("kinds");
+  while (body.rows.length > rows.length) body.deleteRow(-1);
+  while (body.rows.length < rows.length) {
+    body.append(make("tr", {}, make("td"), make("td"), make("td", { className: "wide" }, make("div", { className: "pl" }, make("i"), make("b")))));
+  }
+  const most = Math.max(1, ...rows.map((r) => Math.abs(r.profit)));
+  rows.forEach((r, i) => {
+    const row = body.rows[i];
+    set(row.cells[0], r.name);
+    set(row.cells[1], r.position === null ? "" : whole(r.position));
+    const pl = row.cells[2].firstChild;
+    const [bar, label] = pl.children;
+    const loss = r.profit < 0;
+    const width = (Math.abs(r.profit) / most) * 50;
+    pl.classList.toggle("loss", loss);
+    bar.style.cssText = loss ? `right:50%;width:${width}%` : `left:50%;width:${width}%`;
+    // The label sits on the empty side of zero, where it never meets the bar.
+    label.style.cssText = loss ? "left:calc(50% + 8px)" : "right:calc(50% + 8px)";
+    set(label, signed(r.profit, 0));
+  });
+}
+
+let shownOrders = "";
+let shownNotes = -1;
+
+function renderAccount() {
+  const { you } = state;
+  set($("profit"), signed(you.profit));
+  set($("position"), whole(you.position));
+  set($("entry"), you.position ? (you.entry / 100).toFixed(2) : "–");
+  set($("fees"), money(you.fees));
+
+  const key = JSON.stringify(you.orders);
+  if (key !== shownOrders) {
+    shownOrders = key;
+    $("orders").replaceChildren(...you.orders.map((o) => {
+      const at = { limit: ` at ${price(o.price)}`, stop: ` if it trades at ${price(o.stop)}`, "stop-limit": ` at ${price(o.price)} once it trades at ${price(o.stop)}` }[o.type] ?? "";
+      const text = `${o.side === "buy" ? "Buy" : "Sell"} ${whole(o.qty)}${at}`;
+      const cancel = make("button", { type: "button", textContent: "Cancel", onclick: () => request({ op: "cancel", id: o.id }) });
+      cancel.setAttribute("aria-label", `Cancel: ${text}`);
+      return make("li", {}, make("span", { textContent: text }), cancel);
+    }));
+    if (!you.orders.length) $("orders").append(make("li", { className: "empty", textContent: "None" }));
+  }
+  const newest = state.notes[0]?.id ?? 0;
+  if (newest !== shownNotes) {
+    shownNotes = newest;
+    $("notes").replaceChildren(...state.notes.map((n) => make("li", {}, make("time", { textContent: clock(n.t) }), n.text)));
+    if (!newest) $("notes").append(make("li", { className: "empty", textContent: "Your fills will show here" }));
+  }
+}
+
+function renderHeader() {
+  set($("last"), price(state.last));
+  const change = (state.last / state.start - 1) * 100;
+  set($("change"), `${change < 0 ? "▼" : "▲"} ${money(Math.abs(change))}%`);
+  $("change").style.color = change < 0 ? "var(--sell)" : "var(--buy)";
+  let text = "Open for trading";
+  if (state.auction) text = state.halted ? `Trading halted: reopens in ${state.ends_in} s` : `Opening auction: opens in ${state.ends_in} s`;
+  if (state.paused) text = state.halted ? "Paused, with trading halted" : "Paused";
+  set($("state"), text);
+  $("state").className = state.auction || state.paused ? "stopped" : "";
+  $("state").title = `Trading halts so far: ${state.halts}`;
+  set($("clock"), `${clock(state.time)} elapsed, ${whole(state.volume)} shares`);
+  set($("pause"), state.paused ? "Resume" : "Pause");
+  for (const input of document.querySelectorAll("#speed input")) input.checked = Number(input.value) === state.speed;
+}
+
+function renderChart() {
+  drawChart($("chart"), state, { bar: view.bar, count: view.count, truth: $("truth").checked, hover });
+  const b = hover && barAt($("chart"), state, view, hover.x);
+  $("tip").hidden = !b;
+  if (!b) return;
+  const lines = [
+    clock(b.t), `Open  ${price(b.o)}`, `High  ${price(b.h)}`, `Low   ${price(b.l)}`, `Close ${price(b.c)}`, `${whole(b.v)} shares`,
+  ];
+  if ($("truth").checked) lines.push(`True value ${price(b.x)}`);
+  $("tip").textContent = lines.join("\n");
+  const right = hover.x < $("chart").clientWidth / 2;
+  $("tip").style.left = right ? "auto" : "6px";
+  $("tip").style.right = right ? "70px" : "auto";
+}
+
+function render() {
+  renderHeader();
+  renderBook();
+  renderTape();
+  renderAccount();
+  renderKinds();
+  renderChart();
+  if (!$("price").value) {
+    $("price").value = price(state.last);
+    $("stop").value = price(state.last);
+  }
+}
+
+// --- Controls ---------------------------------------------------------------
+
+const side = () => document.querySelector("[name=side]:checked").value;
+
+function showFields() {
+  const type = $("type").value;
+  for (const el of document.querySelectorAll("[data-for]")) el.hidden = !el.dataset.for.split(" ").includes(type);
+  $("send").className = side();
+  $("send").textContent = side() === "buy" ? "Buy" : "Sell";
+}
+
+$("order").addEventListener("change", showFields);
+$("order").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const type = $("type").value;
+  const ticks = (id) => Math.round(Number($(id).value) * 100);
+  const body = { op: "order", side: side(), type, tif: "gtc", qty: Number($("qty").value) };
+  if (!Number.isInteger(body.qty) || body.qty < 1) {
+    $("error").textContent = "Enter a whole number of shares.";
+    return;
+  }
+  if (type.startsWith("stop")) body.stop = ticks("stop");
+  if (type.endsWith("limit")) {
+    Object.assign(body, { price: ticks("price"), tif: $("tif").value, display: Math.trunc(Number($("display").value)), post_only: $("post").checked });
+  }
+  $("send").disabled = true;
+  await request(body);
+  $("send").disabled = false;
+});
+
+for (const button of document.querySelectorAll("[data-request]")) {
+  button.addEventListener("click", () => request(JSON.parse(button.dataset.request)));
+}
+$("pause").addEventListener("click", () => request({ op: "pause", paused: !state?.paused }));
+$("speed").addEventListener("change", (event) => request({ op: "speed", speed: Number(event.target.value) }));
+$("bar").addEventListener("change", () => {
+  view.bar = Number($("bar").value);
+  market.setView({ ...view });
+});
+$("truth").addEventListener("change", () => state && renderChart());
+$("reset").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const seed = Number($("seed").value);
+  if (!Number.isInteger(seed) || seed < 0) return;
+  if (await request({ op: "reset", scenario: $("scenario").value, seed })) {
+    $("price").value = "";
+    scrollTo({ top: 0, behavior: "smooth" });
+  }
+});
+
+$("chart").addEventListener("pointermove", (event) => {
+  const box = $("chart").getBoundingClientRect();
+  hover = { x: event.clientX - box.left, y: event.clientY - box.top };
+  if (state) renderChart();
+});
+for (const name of ["pointerleave", "pointercancel"]) {
+  $("chart").addEventListener(name, () => { hover = null; if (state) renderChart(); });
+}
+const resized = new ResizeObserver(([entry]) => {
+  const count = entry.contentRect.width < 500 ? 45 : 90;
+  if (count !== view.count) {
+    view.count = count;
+    market.setView({ ...view });
+  }
+  if (state) renderChart();
+});
+resized.observe($("chart"));
+showFields();
