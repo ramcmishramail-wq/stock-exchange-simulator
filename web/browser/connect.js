@@ -2,6 +2,21 @@
 
 const FRAME = 100; // milliseconds
 
+// load fetches the program and says how far it has got: it is a few megabytes.
+async function load(onStatus) {
+  const response = await fetch("exchange.wasm");
+  if (!response.ok) throw new Error(`exchange.wasm answered ${response.status}`);
+  const parts = [];
+  let size = 0;
+  for (const reader = response.body.getReader(); ;) {
+    const { done, value } = await reader.read();
+    if (done) return new Blob(parts).arrayBuffer();
+    parts.push(value);
+    size += value.length;
+    onStatus(`Loading the market: ${(size / 1e6).toFixed(1)} MB`);
+  }
+}
+
 export function connect(view, onSnapshot, onStatus) {
   let ready;
   const market = new Promise((resolve) => { ready = resolve; });
@@ -9,8 +24,9 @@ export function connect(view, onSnapshot, onStatus) {
 
   async function start() {
     const go = new Go();
-    const bytes = await (await fetch("exchange.wasm")).arrayBuffer();
-    const { instance } = await WebAssembly.instantiate(bytes, go.importObject);
+    const program = await load(onStatus);
+    onStatus("Opening the market…");
+    const { instance } = await WebAssembly.instantiate(program, go.importObject);
     go.run(instance); // sets globalThis.exchange, then waits for calls
     let last = performance.now();
     setInterval(() => {
