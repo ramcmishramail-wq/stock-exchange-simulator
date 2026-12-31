@@ -35,16 +35,18 @@ func play(t testing.TB, c Config) (*Sim, Metrics) {
 }
 
 func TestSameSeedSameDay(t *testing.T) {
-	digest := func(seed uint64) string {
-		s, _ := play(t, config(t, "flash-crash", seed, hour))
-		return s.Venue.Digest().String()
-	}
-	first := digest(1)
-	if digest(1) != first {
-		t.Error("the same seed gave two different days")
-	}
-	if digest(2) == first {
-		t.Error("two seeds gave the same day")
+	for _, scenario := range []string{"flash-crash", "investors"} {
+		digest := func(seed uint64) string {
+			s, _ := play(t, config(t, scenario, seed, hour))
+			return s.Venue.Digest().String()
+		}
+		first := digest(1)
+		if digest(1) != first {
+			t.Errorf("%s: the same seed gave two different days", scenario)
+		}
+		if digest(2) == first {
+			t.Errorf("%s: two seeds gave the same day", scenario)
+		}
 	}
 }
 
@@ -82,7 +84,7 @@ func TestEveryScenarioBalances(t *testing.T) {
 // A trader's strategy should never send something the venue has to refuse, apart
 // from a quote that the market moved through while it was being placed.
 func TestTradersSendValidOrders(t *testing.T) {
-	for _, name := range []string{"normal", "flash-crash"} {
+	for _, name := range []string{"normal", "investors", "flash-crash"} {
 		s := New(config(t, name, 1, hour), nil)
 		s.Venue.Listen(func(events []engine.Event) {
 			for _, e := range events {
@@ -269,7 +271,7 @@ func TestScenariosShareTheNews(t *testing.T) {
 		return r.Values
 	}
 	want := values("normal")
-	for _, name := range []string{"no-makers", "fast-trader", "flash-crash"} {
+	for _, name := range []string{"no-makers", "fast-trader", "investors", "flash-crash"} {
 		if !slices.Equal(values(name), want) {
 			t.Errorf("%s has its own news", name)
 		}
@@ -300,7 +302,7 @@ func TestDump(t *testing.T) {
 // Once, market makers never stepped away in a crash, because the setting for it
 // was never filled in. So every setting must be filled in, and must matter.
 func TestEverySettingIsFilledInAndMatters(t *testing.T) {
-	offOnPurpose := []string{"BlindAuctions", "Fast"}
+	offOnPurpose := []string{"BlindAuctions", "Fast", "Investors"}
 	base := config(t, "flash-crash", 1, hour)
 	result := func(c Config) string {
 		s, m := play(t, c)
@@ -324,7 +326,11 @@ func TestEverySettingIsFilledInAndMatters(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			changed := base
+			changed, want := base, want
+			if name == "WaverBps" || name == "PastDays" { // they matter to investors alone
+				changed.Investors = 20
+				want = result(changed)
+			}
 			switch v := field(&changed); v.Kind() {
 			case reflect.Bool:
 				v.SetBool(!v.Bool())
@@ -471,13 +477,13 @@ func TestStatistics(t *testing.T) {
 	for i := range alternating {
 		alternating[i] = float64(i%2*2 - 1)
 	}
-	if a := autocorrelation(alternating, 1, 1); math.Abs(a+1) > 1e-9 {
+	if a := autocorrelation(alternating, 1); math.Abs(a+1) > 1e-9 {
 		t.Errorf("alternating series has lag-1 autocorrelation %v, want -1", a)
 	}
-	if a := autocorrelation(alternating, 1, 2); math.Abs(a) > 1e-9 {
+	if a := autocorrelation(alternating, 2); math.Abs(a) > 1e-9 {
 		t.Errorf("average of lags 1 and 2 is %v, want 0", a)
 	}
-	if autocorrelation([]float64{3, 3, 3}, 1, 1) != 0 {
+	if autocorrelation([]float64{3, 3, 3}, 1) != 0 {
 		t.Error("a constant series should give 0")
 	}
 }

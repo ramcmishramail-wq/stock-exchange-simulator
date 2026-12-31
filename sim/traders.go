@@ -19,6 +19,12 @@ type noise struct {
 
 func newNoise(t *Trader) Strategy { return &noise{t, t.between(0.02, 0.08)} }
 
+func (n *noise) Clone(t *Trader) Strategy {
+	c := *n
+	c.Trader = t
+	return &c
+}
+
 func (n *noise) Act() {
 	if !n.chance(n.rate) {
 		return
@@ -61,6 +67,12 @@ const riskPremium = 3
 
 func newValue(t *Trader) Strategy {
 	return &value{t, t.Rand.NormFloat64() * 6e-4, t.between(6e-4, 20e-4)}
+}
+
+func (v *value) Clone(t *Trader) Strategy {
+	c := *v
+	c.Trader = t
+	return &c
 }
 
 func (v *value) Act() {
@@ -127,6 +139,12 @@ func newMomentum(t *Trader) Strategy {
 		fastK: 1 / (seconds * StepsPerSecond), slowK: 1 / (seconds * t.between(4, 8) * StepsPerSecond),
 		trigger: t.between(8e-4, 20e-4), size: lot * (2 + t.Rand.Int64N(7)), stopAt: t.between(0.003, 0.009),
 	}
+}
+
+func (m *momentum) Clone(t *Trader) Strategy {
+	c := *m
+	c.Trader = t
+	return &c
 }
 
 func (m *momentum) Act() {
@@ -206,6 +224,12 @@ func newMaker(t *Trader) Strategy {
 	}
 }
 
+func (m *maker) Clone(t *Trader) Strategy {
+	c := *m
+	c.Trader = t
+	return &c
+}
+
 func (m *maker) pull() {
 	for i := range m.quotes {
 		for j, id := range m.quotes[i] {
@@ -280,6 +304,12 @@ type institution struct {
 
 func newInstitution(t *Trader) Strategy { return &institution{Trader: t} }
 
+func (n *institution) Clone(t *Trader) Strategy {
+	c := *n
+	c.Trader = t
+	return &c
+}
+
 func (n *institution) Act() {
 	if n.InAuction() {
 		return
@@ -336,6 +366,12 @@ type fast struct {
 
 func newFast(t *Trader) Strategy { return &fast{t, t.between(1.5e-4, 2.5e-4)} }
 
+func (f *fast) Clone(t *Trader) Strategy {
+	c := *f
+	c.Trader = t
+	return &c
+}
+
 func (f *fast) Act() {
 	if f.InAuction() {
 		return
@@ -362,6 +398,8 @@ func (f *fast) Act() {
 type seller struct{ *Trader }
 
 func newSeller(t *Trader) Strategy { return &seller{t} }
+
+func (x *seller) Clone(t *Trader) Strategy { return &seller{t} }
 
 func (x *seller) Act() {
 	c := x.sim.Config

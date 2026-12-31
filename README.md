@@ -14,8 +14,8 @@ nothing to install.
 You can race the computer to buy 20,000 shares for less, release good or bad news, or press "Dump
 200,000 shares" to start a crash and watch the exchange halt trading. The blue glow behind the price
 shows where orders are waiting. Once you trade, a dotted line shows what the price would have been
-without you, which no real market can tell you. The simulator plays the same day a second time, without
-your orders.
+without you, which no real market can tell you. The simulator copies the whole market just before your
+first order, and plays on with both.
 
 ## Run it yourself
 
@@ -36,9 +36,12 @@ Then open <http://127.0.0.1:8080>.
   one processor core.
 - **Traders with different goals.** Market makers earn the spread, value traders know roughly what the
   share is worth, momentum traders follow the price, institutions work large orders, and noise traders
-  act at random. You can add a very fast trader who hears all news first.
+  act at random. You can add a very fast trader who hears all news first, or replace the value traders
+  with 20,000 investors who each wait for a price of their own and tell nobody.
 - **Large orders in small pieces.** An order can be spread over minutes or hours, so that it moves the
   price less.
+- **What if?** A running market can be copied with everyone in it, and the copy goes on exactly as the
+  original would. So you can see what would have happened if someone had acted differently.
 - **Exact accounts.** Every profit is someone else's loss or a fee, so all accounts plus the exchange's
   fees must add up to exactly zero. The simulator checks that they do.
 - **A journal.** A whole trading day can be recorded, replayed and checked event by event.
@@ -65,27 +68,30 @@ In this market halts made the crash much shallower, but only when traders could 
 forming. With that price hidden, most of them had only the last trade to go by, and that was made in the
 crash. So the auctions reopened too low, and the price fell further than with no halts at all.
 
-There are two limits to this. Halts only matter in a real rush: when the same shares were sold at half the
-speed, the worst trade was about 1.5% below the true value under all three sets of rules. And halts with a
-hidden price are not always worse than none. If market makers stay longer than usual while the price falls,
-even those halts help, as [the full results](docs/results.md) show.
+There are three limits to this. Halts only matter in a real rush: when the same shares were sold at half the
+speed, the worst trade was about 1.5% below the true value under all three sets of rules. Halts with a hidden
+price are not always worse than none: if market makers stay longer than usual while the price falls, even those
+halts help. And everything depends on who is there to buy. Among 20,000 investors who each wait for a price of
+their own, the same crash was only 0.87% deep, and halts had nothing to do.
+[The full results](docs/results.md#do-trading-halts-soften-a-crash) show all of this.
 
 ## What does it cost to buy a lot of shares?
 
 Someone wants to buy 100,000 shares, about 1% of a day's trading. Buying them all at once uses up the
 waiting orders and pushes the price up. Buying a little every second gives others time to step in. In a
 real market nobody can know exactly what that saves, because nobody sees the same day without the
-purchase. Here each day is simply played twice. Averages over 40 days, ± one standard error:
+purchase. Here the market is simply copied just before, and goes on both with the purchase and without it.
+Averages over 40 days, ± one standard error:
 
 | Time taken | Paid above the price on the same day without the purchase |
 |---|---:|
-| As fast as possible | 0.588% ± 0.019 |
-| 5 minutes | 0.215% ± 0.005 |
-| 20 minutes | 0.082% ± 0.002 |
-| 60 minutes | 0.045% ± 0.001 |
+| As fast as possible | 0.562% ± 0.018 |
+| 5 minutes | 0.213% ± 0.006 |
+| 20 minutes | 0.079% ± 0.002 |
+| 60 minutes | 0.043% ± 0.001 |
 
 So patience pays. But the price also moves by itself in that hour. For better or worse, that typically
-changed the average price by 11 times what the slow purchase cost. Trading slowly swaps a sure cost for a
+changed the average price by 12 times what the slow purchase cost. Trading slowly swaps a sure cost for a
 gamble.
 
 You can try it in the live view. Here 50,000 shares were bought in the five minutes after 0:15, and the
@@ -93,8 +99,23 @@ dotted line is the price without that purchase:
 
 ![The price climbs above the dotted line during the purchase, and meets it again a few minutes later](docs/images/without-you.png)
 
-One thing is not like a real market. Here ten times as many shares push the price about nine times as
-far. In real markets it is about three times, so very large orders are too expensive here.
+### Why are very large orders cheaper than that in real markets?
+
+One thing is not like a real market here. Ten times as many shares push the price about ten times as far, and
+in real markets [only about three times](https://arxiv.org/abs/2411.13965). One explanation is that most people
+who would trade tell nobody. Those who have a price in mind that is close to the market's have already traded.
+So a large order finds few sellers at first, and more and more the further it pushes the price.
+
+The `investors` setup tests that. Nobody in it knows what the share is worth. Instead, 20,000 investors each
+wait for a price of their own, and change their mind a little every day. Within some days a gap around the
+market's price appears by itself, and then ten times as many shares push the price only 3.8 times as far:
+
+![How far orders of different sizes push the price: in a straight line in the normal market, and less and less for each share among investors](docs/images/push.svg)
+
+How many times exactly depends on people's habits, and nobody knows those. With other habits it was 1.7 to 5.8
+times, and studies of real markets [found 2.5 to 5](https://arxiv.org/abs/1311.6262).
+[The full results](docs/results.md#why-is-it-only-three-times-in-real-markets) go through all of that. In the
+live view, bars at the right edge of the chart show what these investors have in mind.
 
 ## Can you beat the computer?
 
@@ -128,9 +149,9 @@ measured it, and the simulated share lies between two of them.
 ![How often the next move is up, by who is waiting: here, for Microsoft and for Google](docs/images/book.svg)
 
 The hint is too small to live on. Ten seconds later the price was only 0.010% higher, and buying and selling at
-once costs 0.023%. But it helps someone who wants to buy anyway, if they are quick. Stepping back while mostly
-sellers were waiting saved 21% of the cost with ten looks a second. With a look every 20 seconds it made no
-clear difference.
+once costs 0.023%. But it helps someone who wants to buy anyway, above all if they are quick. Stepping back
+while mostly sellers were waiting saved 15% of the cost with ten looks a second, but only 3% with a look every
+20 seconds.
 
 ## Who pays for a very fast trader?
 
@@ -188,7 +209,7 @@ because by then it is chasing its own footprints. Recorded prices could not have
 | `go run ./cmd/exchange bench` | Measures the speed of the matching engine |
 | `scripts/build-site.sh` | Builds a version that runs entirely in the visitor's browser, without a server |
 
-The setups are `normal`, `busy`, `thin`, `no-makers`, `fast-trader`, `flash-crash`,
+The setups are `normal`, `busy`, `thin`, `no-makers`, `fast-trader`, `investors`, `flash-crash`,
 `flash-crash-no-halt` and `flash-crash-blind-halt`.
 
 ## Use it in your own program
@@ -224,6 +245,7 @@ is a small market maker that does this.
   disappears.
 - A plain list of a day's trades is kept as well, and every measurement is worked out from it a second
   time.
+- In every setup, a copy of a running market must have the same day as the original, down to the last event.
 - Every push rebuilds the [results page](docs/results.md) from nothing, and fails if one character
   differs from the published one. It also runs every command in the
   [strategy guide](docs/your-own-strategy.md) again and compares the output.

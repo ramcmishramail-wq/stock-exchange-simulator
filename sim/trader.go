@@ -3,6 +3,7 @@ package sim
 import (
 	"math"
 	"math/rand/v2"
+	"slices"
 
 	"github.com/ramcmishramail-wq/stock-exchange-simulator/engine"
 )
@@ -10,6 +11,14 @@ import (
 // Strategy decides how a trader trades. Act is called ten times per simulated
 // second, in a random order with everyone else's.
 type Strategy interface{ Act() }
+
+// Cloner is a strategy that can be copied together with its market: see Sim.Clone.
+type Cloner interface {
+	Strategy
+	// Clone returns a strategy that goes on from the same point, but trades through t. The
+	// two must not share anything that changes.
+	Clone(t *Trader) Strategy
+}
 
 // Group is a number of traders who follow the same strategy.
 type Group struct {
@@ -33,7 +42,27 @@ type Trader struct {
 
 	id      int32
 	sim     *Sim
+	random  random // behind Rand
 	working []expiring
+}
+
+// use gives the trader random numbers.
+func (t *Trader) use(r random) { t.random, t.Rand = r, r.Rand }
+
+// random is a stream of random numbers that can be copied.
+type random struct {
+	*rand.Rand
+	source *rand.PCG
+}
+
+func newRandom(seed, stream uint64) random {
+	source := rand.NewPCG(seed, stream)
+	return random{rand.New(source), source}
+}
+
+func (r random) clone() random {
+	source := *r.source
+	return random{rand.New(&source), &source}
 }
 
 // Fill is a trade as one of its two sides sees it.
@@ -173,15 +202,16 @@ func (t *Trader) CancelAll() {
 
 // expire cancels orders placed with Rest whose time is up.
 func (t *Trader) expire() {
-	keep := t.working[:0]
-	for _, w := range t.working {
-		if t.sim.step >= w.until {
-			t.Cancel(w.order)
-		} else {
-			keep = append(keep, w)
-		}
+	if len(t.working) == 0 {
+		return
 	}
-	t.working = keep
+	t.working = slices.DeleteFunc(t.working, func(w expiring) bool {
+		over := t.sim.step >= w.until
+		if over {
+			t.Cancel(w.order)
+		}
+		return over
+	})
 }
 
 // chance is true about perSecond times per simulated second.

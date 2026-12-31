@@ -131,7 +131,7 @@ func run(args []string, out io.Writer) error {
 			continue
 		}
 		total += k.Profit
-		fmt.Fprintf(w, "%s\t%d\t%s\t%.0f%%\t%.2f\t\n", k.Kind, k.Traders, format.Thousands(k.Volume), k.Passive*100, k.Profit)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%.0f%%\t%.2f\t\n", k.Kind, format.Thousands(int64(k.Traders)), format.Thousands(k.Volume), k.Passive*100, k.Profit)
 	}
 	fmt.Fprintf(w, "Exchange fees\t\t\t\t%.2f\t\n", m.VenueIncome)
 	fmt.Fprintf(w, "Total\t\t\t\t%.2f\t\n", abs(total))

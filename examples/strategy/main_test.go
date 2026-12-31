@@ -194,12 +194,45 @@ func TestSkipLeavesOutDays(t *testing.T) {
 }
 
 func TestGuideShowsTheRealCode(t *testing.T) {
-	code := regexp.MustCompile("(?s)```go\n(.*?)```").FindStringSubmatch(read(t, guide))
-	program := read(t, "main.go")
-	for _, part := range strings.SplitAfter(code[1], "\n}\n") {
-		if part = strings.TrimSpace(part); !strings.Contains(program, part) {
-			t.Errorf("the program does not contain this part of the guide:\n%s", part)
+	program, blocks := read(t, "main.go"), 0
+	for _, code := range regexp.MustCompile("(?s)```go\n(.*?)```").FindAllStringSubmatch(read(t, guide), -1) {
+		if !strings.Contains(code[1], "trend)") { // not about this strategy
+			continue
 		}
+		blocks++
+		for _, part := range strings.SplitAfter(code[1], "\n}\n") {
+			if part = strings.TrimSpace(part); !strings.Contains(program, part) {
+				t.Errorf("the program does not contain this part of the guide:\n%s", part)
+			}
+		}
+	}
+	if blocks != 2 {
+		t.Errorf("the guide shows %d parts of the strategy", blocks)
+	}
+}
+
+func TestStrategyCanBeCopied(t *testing.T) {
+	cfg, err := sim.NewConfig("normal", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Extra = []sim.Group{{Kind: name, Count: 1, Limit: 100_000, New: func(tr *sim.Trader) sim.Strategy {
+		return &trend{Trader: tr, size: 500, needed: 2, before: tr.Mid()}
+	}}}
+	s := sim.New(cfg, nil)
+	play := func(s *sim.Sim, second int64) string {
+		for s.Second() < second {
+			s.Step()
+		}
+		return s.Venue.Digest().String()
+	}
+	play(s, 905) // between two decisions
+	twin, err := s.Clone()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if play(twin, 1800) != play(s, 1800) {
+		t.Error("the copy went on differently")
 	}
 }
 

@@ -44,6 +44,13 @@ func (t *trend) Act() {
 	}
 }
 
+// Clone lets the whole market be copied while the strategy is in it.
+func (t *trend) Clone(trader *sim.Trader) sim.Strategy {
+	c := *t
+	c.Trader = trader
+	return &c
+}
+
 const name = "Trend follower"
 
 func main() {

@@ -160,7 +160,7 @@ func (r *report) crash() error {
 		rows = append(rows, row{c.label, r.runs[c.scenario]})
 	}
 	r.table(rows, []column{
-		{"Halts per day", "%.1f", func(m sim.Metrics) float64 { return float64(m.Halts) }},
+		{"Halts per day", "%.1f", halts},
 		{"Worst trade below true value (bp)", "%.0f", worst},
 		{"Seller's average discount (bp)", "%.0f", func(m sim.Metrics) float64 { return m.SellerCost }},
 		{"Typical pricing error, whole day (bp)", "%.1f", accuracy.f},
@@ -177,7 +177,11 @@ func (r *report) crash() error {
 		return err
 	}
 	r.p("Lines stop while trading is halted.\n")
+	return r.crashLimits()
+}
 
+// crashLimits asks whether the answer about halts still holds in other crashes.
+func (r *report) crashLimits() error {
 	r.p("### Does the answer depend on how fast the seller sells?\n")
 	r.p("The same 200,000 shares, sold at different speeds, over the first hour of %d days. The numbers are the worst trade below true value, in basis points.\n", r.seeds)
 	var speeds []variant
@@ -190,6 +194,21 @@ func (r *report) crash() error {
 		return err
 	}
 	r.p("%s", table)
+
+	r.p("### Does it depend on how many shares are sold?\n")
+	r.p("The same crash with fewer or more shares, still 2,000 a second.\n")
+	var amounts []variant
+	for _, shares := range []int64{100_000, 200_000, 400_000, 800_000} {
+		label := format.Thousands(shares)
+		amounts = append(amounts, variant{label, label + " shares sold", func(c *sim.Config) { c.CrashShares = shares }})
+	}
+	table, usual, err := r.crashGrid("Shares sold", amounts)
+	if err != nil {
+		return err
+	}
+	r.p("**%s**\n", amountVerdict(amounts, usual))
+	r.p("%s", table)
+	r.p("The 24 value traders may hold 20,000 shares each, so 480,000 between them. When more than that is sold, nobody is left who would buy because the price is low, and it falls on with halts or without.\n")
 
 	r.p("### Does it depend on when market makers step away?\n")
 	r.p("A market maker stops quoting for 20 to 60 seconds when the price has moved too far within a minute. For the average maker that is usually 2%%. Here they step away sooner, later, or never.\n")
@@ -210,8 +229,28 @@ func (r *report) crash() error {
 	}
 	r.p("Makers who stay buy from the seller until they may not hold any more. Then they undercut each other to pass the shares on, and the price falls with them. In an average crash without halts, the four of them together held up to %s shares if they never stepped away, and up to %s if they stepped away as usual. Their limit is 48,000.\n",
 		held(grid[3][0]), held(grid[1][0]))
+
+	r.p("### What if nobody knows what the share is worth?\n")
+	r.p("Value traders know roughly what the share is worth, so they can tell when it is cheap. In a real market nobody can be sure of that. The `investors` scenario has 20,000 investors in their place, who each wait for a price of their own. [A later part](#why-is-it-only-three-times-in-real-markets) explains them. This is the same crash among them, and one with five times as many shares in the same time.\n")
+	amounts = nil
+	for _, shares := range []int64{200_000, 1_000_000} {
+		label := format.Thousands(shares)
+		amounts = append(amounts, variant{label, label + " shares sold among investors", func(c *sim.Config) {
+			c.Values, c.Investors = 0, 20
+			c.CrashShares, c.CrashRate = shares, shares/100
+		}})
+	}
+	table, grid, err = r.crashGrid("Shares sold in 100 seconds", amounts)
+	if err != nil {
+		return err
+	}
+	r.p("**%s**\n", strangersVerdict(grid, usual[1][0]))
+	r.p("%s", table)
+	r.p("Between them they have far more shares in mind than value traders may hold. So the price does not have to fall far before enough of them buy.\n")
 	return nil
 }
+
+func halts(m sim.Metrics) float64 { return float64(m.Halts) }
 
 // variant is one change to a scenario.
 type variant struct {
@@ -243,6 +282,59 @@ func (r *report) crashGrid(corner string, variants []variant) (table string, gri
 		table += line + "\n"
 	}
 	return table, grid, nil
+}
+
+// amountVerdict says for how many shares halts with a visible auction price helped.
+// grid is by variant and rule.
+func amountVerdict(amounts []variant, grid [][][]sim.Metrics) string {
+	var shallower, deeper []string
+	for i, row := range grid {
+		switch direction(Difference(row[1], row[0], worst)) {
+		case -1:
+			shallower = append(shallower, amounts[i].label)
+		case 1:
+			deeper = append(deeper, amounts[i].label)
+		}
+	}
+	if len(shallower) == 0 {
+		return "Halts with a visible auction price never made the crash clearly shallower."
+	}
+	text := "Halts with a visible auction price made the crash shallower with " + and(shallower) + " shares"
+	if len(deeper) > 0 {
+		text += ", and deeper with " + and(deeper)
+	}
+	return text + "."
+}
+
+// and joins some names.
+func and(names []string) string {
+	last := len(names) - 1
+	if last == 0 {
+		return names[0]
+	}
+	return strings.Join(names[:last], ", ") + " and " + names[last]
+}
+
+// strangersVerdict says how deep a crash among investors was, and what halts did to it.
+// grid is by the number of shares and rule, and usual are the same days with value
+// traders, no halts, and the first of these numbers.
+func strangersVerdict(grid [][][]sim.Metrics, usual []sim.Metrics) string {
+	text := "Among investors, the crash was no shallower."
+	if direction(Difference(grid[0][0], usual, worst)) < 0 {
+		text = fmt.Sprintf("Among investors, the crash was much shallower: without halts, the worst trade was %.0f bp below the true value, instead of %.0f bp.", Average(grid[0][0], worst).Mean, Average(usual, worst).Mean)
+	}
+	changed, stopped := false, 0.0
+	for _, row := range grid {
+		changed = changed || direction(Difference(row[1], row[0], worst)) != 0 || direction(Difference(row[2], row[0], worst)) != 0
+		stopped = Average(row[1], halts).Mean
+	}
+	switch {
+	case changed:
+		return text + " Halts made a difference here too."
+	case stopped < 0.5:
+		return text + fmt.Sprintf(" It hardly ever set off a halt, even with five times as many shares (%.1f a day), so these made no clear difference.", stopped)
+	}
+	return text + " Halts made no clear difference."
 }
 
 // stayVerdict says how often each kind of halt helped, and what makers did to a

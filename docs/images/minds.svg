@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 360" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" role="img" aria-label="Most of those who would trade do not show it">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="24.0" y="30.0" font-size="17" fill="#191919" text-anchor="start" font-weight="600">Most of those who would trade do not show it</text>
+<text x="24.0" y="50.0" font-size="13" fill="#666666" text-anchor="start" font-weight="400">Shares in every 0.05% of price, by distance from the market&#39;s. Buyers are on the left, and sellers on the right.</text>
+<line x1="24.0" x2="42.0" y1="70" y2="70" stroke="#257de0" stroke-width="2.5" stroke-linecap="round"/>
+<text x="49.0" y="74.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">In the order book</text>
+<line x1="192.0" x2="210.0" y1="70" y2="70" stroke="#f47230" stroke-width="2.5" stroke-linecap="round"/>
+<text x="217.0" y="74.0" font-size="13" fill="#191919" text-anchor="start" font-weight="400">In investors&#39; minds</text>
+<line x1="64.0" x2="836.0" y1="324.0" y2="324.0" stroke="#e4e4e4"/>
+<text x="56.0" y="328.0" font-size="12" fill="#666666" text-anchor="end" font-weight="400">0</text>
+<line x1="64.0" x2="836.0" y1="265.0" y2="265.0" stroke="#e4e4e4"/>
+<text x="56.0" y="269.0" font-size="12" fill="#666666" text-anchor="end" font-weight="400">50,000</text>
+<line x1="64.0" x2="836.0" y1="206.0" y2="206.0" stroke="#e4e4e4"/>
+<text x="56.0" y="210.0" font-size="12" fill="#666666" text-anchor="end" font-weight="400">100,000</text>
+<line x1="64.0" x2="836.0" y1="147.0" y2="147.0" stroke="#e4e4e4"/>
+<text x="56.0" y="151.0" font-size="12" fill="#666666" text-anchor="end" font-weight="400">150,000</text>
+<line x1="64.0" x2="836.0" y1="88.0" y2="88.0" stroke="#e4e4e4"/>
+<text x="56.0" y="92.0" font-size="12" fill="#666666" text-anchor="end" font-weight="400">200,000</text>
+<text x="64.0" y="348.0" font-size="12" fill="#666666" text-anchor="middle" font-weight="400">-2%</text>
+<text x="257.0" y="348.0" font-size="12" fill="#666666" text-anchor="middle" font-weight="400">-1%</text>
+<text x="450.0" y="348.0" font-size="12" fill="#666666" text-anchor="middle" font-weight="400">0%</text>
+<text x="643.0" y="348.0" font-size="12" fill="#666666" text-anchor="middle" font-weight="400">+1%</text>
+<text x="836.0" y="348.0" font-size="12" fill="#666666" text-anchor="middle" font-weight="400">+2%</text>
+<path d="M64.0 324.0L73.7 324.0L83.3 324.0L93.0 324.0L102.6 324.0L112.2 324.0L121.9 324.0L131.6 324.0L141.2 324.0L150.9 324.0L160.5 324.0L170.2 324.0L179.8 324.0L189.4 324.0L199.1 324.0L208.8 324.0L218.4 324.0L228.0 324.0L237.7 324.0L247.3 324.0L257.0 324.0L266.6 324.0L276.3 324.0L285.9 324.0L295.6 324.0L305.2 324.0L314.9 324.0L324.6 324.0L334.2 324.0L343.8 324.0L353.5 324.0L363.2 323.9L372.8 324.0L382.4 323.9L392.1 323.9L401.8 323.8L411.4 323.6L421.1 323.3L430.7 315.4L440.3 309.6L450.0 320.2L459.6 309.5L469.3 315.1L478.9 323.2L488.6 323.6L498.2 323.8L507.9 323.9L517.5 324.0L527.2 324.0L536.9 324.0L546.5 324.0L556.1 324.0L565.8 324.0L575.5 324.0L585.1 324.0L594.8 324.0L604.4 324.0L614.1 324.0L623.7 324.0L633.4 324.0L643.0 324.0L652.6 324.0L662.3 324.0L671.9 324.0L681.6 324.0L691.2 324.0L700.9 324.0L710.6 324.0L720.2 324.0L729.9 324.0L739.5 324.0L749.1 324.0L758.8 324.0L768.4 324.0L778.1 324.0L787.8 324.0L797.4 324.0L807.1 324.0L816.7 324.0L826.4 324.0L836.0 324.0" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M64.0 106.8L73.7 105.9L83.3 105.1L93.0 105.0L102.6 102.3L112.2 105.7L121.9 103.0L131.6 109.6L141.2 108.6L150.9 110.0L160.5 114.4L170.2 119.3L179.8 122.4L189.4 123.5L199.1 125.2L208.8 129.3L218.4 133.0L228.0 138.7L237.7 144.0L247.3 145.6L257.0 154.3L266.6 158.8L276.3 168.7L285.9 177.1L295.6 181.8L305.2 190.0L314.9 201.2L324.6 209.6L334.2 219.7L343.8 230.7L353.5 239.4L363.2 251.1L372.8 260.7L382.4 270.4L392.1 281.9L401.8 290.6L411.4 299.4L421.1 307.0L430.7 312.7L440.3 317.5L450.0 318.1L459.6 315.9L469.3 312.4L478.9 306.8L488.6 300.3L498.2 292.0L507.9 280.4L517.5 271.6L527.2 261.2L536.9 248.3L546.5 241.8L556.1 230.3L565.8 221.3L575.5 211.2L585.1 206.9L594.8 191.6L604.4 187.0L614.1 178.4L623.7 173.8L633.4 165.1L643.0 162.1L652.6 152.0L662.3 145.3L671.9 144.6L681.6 135.0L691.2 138.0L700.9 128.6L710.6 120.3L720.2 122.2L729.9 121.5L739.5 120.3L749.1 116.4L758.8 117.1L768.4 114.8L778.1 111.9L787.8 113.8L797.4 110.7L807.1 111.3L816.7 112.2L826.4 110.9L836.0 112.0" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

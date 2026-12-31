@@ -166,7 +166,8 @@ dd { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
 #notes { max-height: 122px; overflow-y: auto; font-size: 14px; }
 #notes time { color: var(--soft); margin-right: 8px; font-variant-numeric: tabular-nums; }
 
-.kinds td.wide, .kinds th.wide { width: 54%; padding-left: 20px; }
+.kinds :is(td, th):nth-child(2) { padding-left: 12px; }
+.kinds :is(td, th).wide { width: 50%; padding-left: 20px; }
 .pl { position: relative; height: 22px; }
 .pl i { position: absolute; top: 4px; bottom: 4px; border-radius: 0 4px 4px 0; background: var(--buy); }
 .pl.loss i { border-radius: 4px 0 0 4px; background: var(--sell); }
@@ -201,4 +202,7 @@ dd { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .racing .act .chips span { background: var(--ground); }
   .racing .act .chips input:checked + span { background: var(--action); }
   .racing main { padding-bottom: 180px; }
+}
+@media (max-width: 350px) {
+  .kinds td { font-size: 12px; }
 }

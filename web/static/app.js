@@ -110,7 +110,7 @@ function renderTape() {
 }
 
 function renderKinds() {
-  const rows = state.kinds.map((k) => ({ name: k.traders > 1 ? `${k.kind} (${k.traders})` : k.kind, position: k.position, profit: k.profit }));
+  const rows = state.kinds.map((k) => ({ name: k.traders > 1 ? `${k.kind} (${whole(k.traders)})` : k.kind, position: k.position, profit: k.profit }));
   rows.push({ name: "Exchange fees", position: null, profit: state.fees });
   const body = $("kinds");
   while (body.rows.length > rows.length) body.deleteRow(-1);
@@ -335,7 +335,9 @@ function renderHeader() {
 }
 
 function renderChart() {
-  const y = drawChart($("chart"), state, { bar: view.bar, count: view.count, truth: $("truth").checked, without: $("without").checked, heat: $("heat").checked, hover });
+  $("minds").hidden = !state.wishes;
+  $("wish-hint").hidden = !state.wishes || !$("wishes").checked;
+  const y = drawChart($("chart"), state, { bar: view.bar, count: view.count, truth: $("truth").checked, without: $("without").checked, heat: $("heat").checked, wishes: $("wishes").checked, hover });
   const b = hover && y && barAt($("chart"), state, view, hover.x);
   $("tip").hidden = !b;
   if (!b) return;
@@ -344,8 +346,14 @@ function renderChart() {
   ];
   if ($("truth").checked && b.x) lines.push(`True value ${price(b.x)}`);
   if ($("without").checked && b.w) lines.push(`Without you ${price(b.w)}`);
-  const here = $("heat").checked && waitingAt(state, state.bars.indexOf(b), y.price(hover.y));
-  if (here) lines.push(`About ${whole(here.shares)} waiting`, here.step > 1 ? `at ${price(here.low)} to ${price(here.low + here.step - 1)}` : `at ${price(here.low)}`);
+  const here = waitingAt(state, state.bars.indexOf(b), y.price(hover.y));
+  const glow = $("heat").checked, minds = $("wishes").checked && state.wishes;
+  if (here && (glow || minds)) {
+    const about = (n) => (n ? `about ${whole(n)}` : "none");
+    lines.push(`At ${price(here.low)}${here.step > 1 ? ` to ${price(here.low + here.step - 1)}` : ""}:`);
+    if (glow) lines.push(`${about(here.shares)} waiting`);
+    if (minds) lines.push(`${about(here.wishes)} in mind now`);
+  }
   $("tip").textContent = lines.join("\n");
   const right = hover.x < $("chart").clientWidth / 2;
   $("tip").style.left = right ? "auto" : "6px";
@@ -417,7 +425,7 @@ $("bar").addEventListener("change", () => {
   view.bar = Number($("bar").value);
   market.setView({ ...view });
 });
-for (const id of ["truth", "heat", "without"]) $(id).addEventListener("change", () => state && renderChart());
+for (const id of ["truth", "heat", "without", "wishes"]) $(id).addEventListener("change", () => state && renderChart());
 $("reset").addEventListener("submit", async (event) => {
   event.preventDefault();
   const seed = Number($("seed").value);

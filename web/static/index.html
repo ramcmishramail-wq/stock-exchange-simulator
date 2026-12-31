@@ -111,11 +111,13 @@
       <label class="check" title="The brighter the glow, the more shares are waiting at that price"><input type="checkbox" id="heat" checked> Waiting orders</label>
       <label class="check" id="value"><input type="checkbox" id="truth"> True value <i class="key"></i></label>
       <label class="check" id="ghost" title="What the price would have been without your orders" hidden><input type="checkbox" id="without" checked> Without you <i class="key dots"></i></label>
+      <label class="check" id="minds" hidden><input type="checkbox" id="wishes" checked> Investors' wishes</label>
     </div>
     <div class="plot">
       <canvas id="chart" role="img" aria-label="Candlestick chart of the price"></canvas>
       <div id="tip" hidden></div>
     </div>
+    <p class="hint" id="wish-hint" hidden>The bars on the right are the shares that investors would trade at each price. They tell nobody, so the order book does not show them.</p>
     <div class="bar" id="shake">
       <span>Shake the market:</span>
       <button type="button" data-request='{"op":"news","bps":60}'>Good news</button>
@@ -221,6 +223,7 @@
           <option value="thin">One market maker</option>
           <option value="no-makers">No market makers</option>
           <option value="fast-trader">One very fast trader</option>
+          <option value="investors">Investors who keep their price to themselves</option>
           <option value="flash-crash">Flash crash, with trading halts</option>
           <option value="flash-crash-no-halt">Flash crash, no halts</option>
           <option value="flash-crash-blind-halt">Flash crash, halts with a hidden auction price</option>

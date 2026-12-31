@@ -1,5 +1,6 @@
-// Opens the in-browser build in Chrome, on a screen the size of a phone, and plays a
-// race by pressing the buttons. It needs nothing but Node and Chrome.
+// Opens the in-browser build in Chrome, on a screen the size of a phone, plays a race
+// by pressing the buttons, and starts another market. It needs nothing but Node and
+// Chrome.
 // Usage: node scripts/check-page.mjs <site folder> [path of Chrome]
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -118,6 +119,13 @@ try {
   await run(`document.querySelector("#type").value = "market"`);
   assert.ok(await press("#send"), "an order can be sent");
   await until("the order to trade", async () => await read("#position") === "20,500");
+
+  // Another market, in which investors do not tell what they want.
+  assert.equal(await find("#wishes"), null, "nobody hides anything in a normal market");
+  await run(`document.querySelector("#scenario").value = "investors"`);
+  assert.ok(await press("#reset button"), "another market can be started");
+  await until("the investors", async () => await find("#wishes") && /Investor \(20,000\)/.test(await read("#kinds")));
+  assert.equal(await read("#position"), "0");
   assert.deepEqual(problems, []);
   console.log("The page works in a browser.");
 } finally {

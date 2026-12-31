@@ -240,6 +240,33 @@ func TestHeatShowsWaitingOrders(t *testing.T) {
 	}
 }
 
+func TestScreenShowsWhatInvestorsHaveInMind(t *testing.T) {
+	if got := open(t, "normal").Snapshot(30, 60).Wishes; got != nil {
+		t.Errorf("a market without investors shows %d rows", len(got))
+	}
+	m := open(t, "investors")
+	s := m.Snapshot(30, 60)
+	if len(s.Wishes) != s.Heat.Rows {
+		t.Fatalf("%d rows, but the map has %d", len(s.Wishes), s.Heat.Rows)
+	}
+	most := int64(0)
+	for row, got := range s.Wishes {
+		want, low := int64(0), s.Heat.Low+int64(row)*s.Heat.Step
+		for _, w := range m.sim.Wishes() {
+			if low <= w.Price && w.Price < low+s.Heat.Step {
+				want += w.Shares
+			}
+		}
+		if got != want {
+			t.Errorf("from %d investors want to trade %d shares, but the screen says %d", low, want, got)
+		}
+		most = max(most, got)
+	}
+	if most < 10_000 {
+		t.Errorf("no row has more than %d shares", most)
+	}
+}
+
 func TestHiddenAuctionPrice(t *testing.T) {
 	for scenario, blind := range map[string]bool{"flash-crash": false, "flash-crash-blind-halt": true} {
 		m := open(t, scenario)

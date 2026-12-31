@@ -193,6 +193,7 @@ type Metrics struct {
 	PriceImpact     float64 `json:"price_impact_bps"`
 
 	DailyVol       float64 `json:"daily_vol"` // fraction
+	DayRange       float64 `json:"day_range"` // how far the highest price was above the lowest, as a fraction
 	ExcessKurtosis float64 `json:"excess_kurtosis"`
 	ReturnACF      float64 `json:"return_acf"`     // lag 1
 	AbsReturnACF   float64 `json:"abs_return_acf"` // average of lags 1 to 10
@@ -264,13 +265,13 @@ func (r *Recorder) Metrics() Metrics {
 	sd, kurt := moments(returns)
 	m.DailyVol = sd * math.Sqrt(DaySeconds/returnEvery)
 	m.ExcessKurtosis = kurt
-	m.ReturnACF = autocorrelation(returns, 1, 1)
+	m.ReturnACF = autocorrelation(returns, 1)
 	size := make([]float64, len(returns))
 	for i, x := range returns {
 		size[i] = math.Abs(x)
 	}
-	m.AbsReturnACF = autocorrelation(size, 1, 10)
-	m.SignACF = autocorrelation(r.signs, 1, 10)
+	m.AbsReturnACF = autocorrelation(size, 10)
+	m.SignACF = autocorrelation(r.signs, 10)
 
 	var up, after [10]mean
 	for _, x := range r.looks {
@@ -288,15 +289,16 @@ func (r *Recorder) Metrics() Metrics {
 	}
 
 	var gap mean
-	peak := 0.0
+	peak, low := 0.0, math.Inf(1)
 	for i, mid := range r.Mids {
 		if r.Halted[i] {
 			continue
 		}
 		d := (mid/r.Values[i] - 1) * bps
 		gap.add(d*d, 1)
-		peak = max(peak, mid)
+		peak, low = max(peak, mid), min(low, mid)
 		m.MaxDrawdown = max(m.MaxDrawdown, 1-mid/peak)
+		m.DayRange = peak/low - 1
 	}
 	m.PricingError = math.Sqrt(gap.value())
 	m.Kinds = r.s.ByKind()
@@ -322,7 +324,11 @@ func (s *Sim) ByKind() []KindMetrics {
 			sums[kind] = k
 		}
 		a := s.Venue.Ledger.Account(owner)
-		k.Traders++
+		if kind == KindInvestor {
+			k.Traders += people
+		} else {
+			k.Traders++
+		}
 		k.Volume += a.Volume
 		k.Position += a.Position
 		profit[kind] += a.Equity(mark)
@@ -391,9 +397,9 @@ func moments(xs []float64) (sd, excess float64) {
 	return math.Sqrt(m2.value()), m4.value()/(m2.value()*m2.value()) - 3
 }
 
-// autocorrelation averages the correlation of xs with itself over a range of
-// lags, skipping pairs with a gap.
-func autocorrelation(xs []float64, from, to int) float64 {
+// autocorrelation averages the correlation of xs with itself 1 step later, 2 steps
+// later and so on. It skips pairs with a gap.
+func autocorrelation(xs []float64, steps int) float64 {
 	var m, v mean
 	for _, x := range xs {
 		if !math.IsNaN(x) {
@@ -409,7 +415,7 @@ func autocorrelation(xs []float64, from, to int) float64 {
 		return 0
 	}
 	var total mean
-	for lag := from; lag <= to; lag++ {
+	for lag := 1; lag <= steps; lag++ {
 		var c mean
 		for i := lag; i < len(xs); i++ {
 			if p := (xs[i] - m.value()) * (xs[i-lag] - m.value()); !math.IsNaN(p) {

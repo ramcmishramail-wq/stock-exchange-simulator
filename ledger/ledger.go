@@ -101,6 +101,16 @@ func New(fees Fees) *Ledger {
 	return &Ledger{fees: fees, accounts: make(map[int32]*Account)}
 }
 
+// Clone returns a separate copy of the ledger.
+func (l *Ledger) Clone() *Ledger {
+	c := &Ledger{fees: l.fees, accounts: make(map[int32]*Account, len(l.accounts)), venue: l.venue}
+	for owner, a := range l.accounts {
+		twin := *a
+		c.accounts[owner] = &twin
+	}
+	return c
+}
+
 // Account returns an owner's account, creating it on first use.
 func (l *Ledger) Account(owner int32) *Account {
 	a := l.accounts[owner]

@@ -13,6 +13,7 @@ These are results about simulated traders, not about real markets. The traders' 
 | `thin` | One market maker instead of four. |
 | `no-makers` | No market makers at all. |
 | `fast-trader` | One trader learns the true value at once and takes every price that is out of date. |
+| `investors` | Nobody knows what the share is worth. Instead of value traders, 20,000 investors each have a price in mind, and tell nobody. |
 | `flash-crash` | Twenty to thirty minutes in, a distressed seller dumps a huge position. Halts are on. |
 | `flash-crash-no-halt` | The same crash with trading halts switched off. |
 | `flash-crash-blind-halt` | The same crash with halts, but nobody can see the auction price forming. |
@@ -48,6 +49,21 @@ The same 200,000 shares, sold at different speeds, over the first hour of 40 day
 | 4,000 | 456 ± 10 | 268 ± 7 | 777 ± 16 |
 | 8,000 | 476 ± 14 | 271 ± 8 | 821 ± 16 |
 
+### Does it depend on how many shares are sold?
+
+The same crash with fewer or more shares, still 2,000 a second.
+
+**Halts with a visible auction price made the crash shallower with 100,000, 200,000 and 400,000 shares, and deeper with 800,000.**
+
+| Shares sold | No halts | Halts, auction price visible | Halts, auction price hidden |
+|---:|---:|---:|---:|
+| 100,000 | 303 ± 6 | 218 ± 3 | 281 ± 6 |
+| 200,000 | 480 ± 9 | 278 ± 9 | 575 ± 13 |
+| 400,000 | 615 ± 23 | 331 ± 10 | 1,185 ± 38 |
+| 800,000 | 1,145 ± 188 | 3,010 ± 121 | 3,781 ± 96 |
+
+The 24 value traders may hold 20,000 shares each, so 480,000 between them. When more than that is sold, nobody is left who would buy because the price is low, and it falls on with halts or without.
+
 ### Does it depend on when market makers step away?
 
 A market maker stops quoting for 20 to 60 seconds when the price has moved too far within a minute. For the average maker that is usually 2%. Here they step away sooner, later, or never.
@@ -63,40 +79,108 @@ A market maker stops quoting for 20 to 60 seconds when the price has moved too f
 
 Makers who stay buy from the seller until they may not hold any more. Then they undercut each other to pass the shares on, and the price falls with them. In an average crash without halts, the four of them together held up to 47,775 shares if they never stepped away, and up to 40,820 if they stepped away as usual. Their limit is 48,000.
 
+### What if nobody knows what the share is worth?
+
+Value traders know roughly what the share is worth, so they can tell when it is cheap. In a real market nobody can be sure of that. The `investors` scenario has 20,000 investors in their place, who each wait for a price of their own. [A later part](#why-is-it-only-three-times-in-real-markets) explains them. This is the same crash among them, and one with five times as many shares in the same time.
+
+**Among investors, the crash was much shallower: without halts, the worst trade was 87 bp below the true value, instead of 480 bp. It hardly ever set off a halt, even with five times as many shares (0.2 a day), so these made no clear difference.**
+
+| Shares sold in 100 seconds | No halts | Halts, auction price visible | Halts, auction price hidden |
+|---:|---:|---:|---:|
+| 200,000 | 87 ± 1 | 87 ± 1 | 87 ± 1 |
+| 1,000,000 | 222 ± 4 | 222 ± 4 | 218 ± 6 |
+
+Between them they have far more shares in mind than value traders may hold. So the price does not have to fall far before enough of them buy.
+
 ## What does it cost to buy a lot of shares?
 
-**Taking an hour cost 92% less than buying as fast as possible. But the price also moves by itself in that hour. For better or worse, that typically changed the average price by 11 times what the slow order cost.**
+**Taking an hour cost 92% less than buying as fast as possible. But the price also moves by itself in that hour. For better or worse, that typically changed the average price by 12 times what the slow order cost.**
 
 Someone wants to buy 100,000 shares, about 1.2% of a day's trading, and begins 30 minutes into the day. One large order is quick, but it uses up the waiting orders and pays more and more. Small orders spread over some time let others step in.
 
-In a real market nobody knows exactly what such an order cost, because nobody can see the same day without it. Here each day is played twice, with the same news and the same other traders. The cost is what the buyer paid, fees included, above the price at the same moments of the day without the buyer.
+In a real market nobody knows exactly what such an order cost, because nobody can see the same day without it. Here the whole market is copied just before the buying begins, and goes on once with the buyer and once without. The cost is what the buyer paid, fees included, above the price at the same moments without the buyer.
 
 | Time taken | Cost when taking (bp) | Cost when waiting (bp) | Luck (bp) |
 |---|---:|---:|---:|
-| As fast as possible | 58.8 ± 1.9 | – | 6 |
-| 5 minutes | 21.5 ± 0.5 | 17.9 ± 0.8 | 16 |
-| 20 minutes | 8.2 ± 0.2 | 5.7 ± 0.2 | 32 |
-| 60 minutes | 4.5 ± 0.1 | 2.6 ± 0.1 | 50 |
+| As fast as possible | 56.2 ± 1.8 | – | 6 |
+| 5 minutes | 21.3 ± 0.6 | 17.2 ± 0.8 | 16 |
+| 20 minutes | 7.9 ± 0.2 | 5.9 ± 0.2 | 32 |
+| 60 minutes | 4.3 ± 0.1 | 2.9 ± 0.1 | 50 |
 
-*Taking* means paying the lowest price that a seller asks. *Waiting* means placing an order at the best price that buyers offer, and paying the seller's price only when the order falls behind its schedule. Over 20 minutes, waiting saved 2.5 ± 0.1 bp.
+*Taking* means paying the lowest price that a seller asks. *Waiting* means placing an order at the best price that buyers offer, and paying the seller's price only when the order falls behind its schedule. Over 20 minutes, waiting saved 2.0 ± 0.1 bp.
 
 *Luck* is what the price does by itself in the meantime. It is how far its average over that time typically was from the price at the start, up or down, on the same days without the buyer (one standard deviation).
 
-Even the fastest order took 121 seconds on average. It used up so many waiting orders that it set off 2.0 trading halts, and had to wait for them to end.
+Even the fastest order took 122 seconds on average. It used up so many waiting orders that it set off 2.0 trading halts, and had to wait for them to end.
 
 ![How far buying 100,000 shares pushes the price up](images/large.svg)
 
-When the order over 20 minutes ended, it had pushed the price up by 9.3 ± 0.5 bp. An hour later 3.1 ± 0.5 bp of that was left.
+When the order over 20 minutes ended, it had pushed the price up by 9.9 ± 0.5 bp. An hour later 2.9 ± 0.6 bp of that was left.
 
 ### How much more does a larger order cost?
 
-**Ten times as many shares pushed the price 9.0 ± 1.1 times as far.** In real markets it is about three times: the push grows with the square root of the size, as [a study of every account on the Tokyo Stock Exchange](https://arxiv.org/abs/2411.13965) confirmed. So this market makes very large orders too expensive compared with small ones. Do not use it to guess what a real one would cost.
+**Ten times as many shares pushed the price 10.1 ± 1.1 times as far.** In real markets it is about three times: the push grows with the square root of the size, as [a study of every account on the Tokyo Stock Exchange](https://arxiv.org/abs/2411.13965) confirmed. So this market makes very large orders too expensive compared with small ones. Do not use it to guess what a real one would cost.
 
 | Shares bought in 20 minutes | Cost when taking (bp) | Cost when waiting (bp) | Price pushed up by, when taking (bp) |
 |---:|---:|---:|---:|
-| 30,000 | 3.3 ± 0.1 | 1.3 ± 0.1 | 2.8 ± 0.4 |
-| 100,000 | 8.2 ± 0.2 | 5.7 ± 0.2 | 9.3 ± 0.5 |
-| 300,000 | 21.1 ± 0.3 | 17.4 ± 0.5 | 25.6 ± 1.5 |
+| 30,000 | 2.9 ± 0.1 | 1.6 ± 0.1 | 2.6 ± 0.3 |
+| 100,000 | 7.9 ± 0.2 | 5.9 ± 0.2 | 9.9 ± 0.5 |
+| 300,000 | 21.0 ± 0.3 | 17.5 ± 0.4 | 26.5 ± 1.6 |
+
+### Why is it only three times in real markets?
+
+**Among investors who keep their price to themselves, ten times as many shares pushed the price 3.8 ± 0.1 times as far. Studies of real markets [found 2.5 to 5 times](https://arxiv.org/abs/1311.6262).**
+
+In the `normal` market, value traders hold the price in its place. They know roughly what the share is worth, and the further the price rises above that, the more they sell. So twice as many shares push it twice as far.
+
+In a real market nobody knows what a share is worth. [Tóth and others](https://arxiv.org/abs/1105.1694) have one explanation for what happens there. Most people who would trade do not show it. They have a price in mind, and wait until the market reaches it. Close to today's price hardly any of them are left, because the market has been there before, and so they have traded. A large order therefore finds few sellers at first, and more and more the further it pushes the price.
+
+The `investors` scenario tests this. It has no value traders, but 20,000 investors. Each has a price in mind, up to 3% away from the market's, at which to buy or sell some 1,500 shares. They tell nobody, look at the market about once a minute, and trade when it has reached that price. They change their mind a little all the time, typically by 0.5% in a day, and after ten days on average they choose another price.
+
+![Most of those who would trade do not show it](images/minds.svg)
+
+Up to 1% above the price, the order book showed 21,097 shares for sale on average, and investors had another 1,458,827 in mind.
+
+The gap around the price was not put there. For this test, 10 markets ran for 10 days without a night, and before the first day nobody had traded. Copies of them showed 4 times a day how far buying 100,000 shares in 20 minutes would push the price, and how far 1,000,000 would.
+
+![Day after day, those with a price close to the market's trade, and the gap appears](images/gap.svg)
+
+On the first day, ten times as many shares pushed the price 6.5 ± 0.4 times as far, and from day 6 on 3.8 ± 0.1 times. So what makes the difference is that few are left close to the price.
+
+If investors never change their mind, it is 1.65 ± 0.02 times. Then nobody new ever waits close to the price, and beyond the gap there are at once as many as anywhere else. A large order runs into them as into a wall.
+
+The `investors` scenario begins as such a market looks after many days.
+
+![With investors, each further share pushes the price less](images/push.svg)
+
+The line for `normal` ends at 300,000 shares, because its value traders cannot sell many more. Each may hold at most 20,000 shares, long or short.
+
+| Shares bought in 20 minutes | `normal` (bp) | `investors` (bp) | Formula (bp) |
+|---:|---:|---:|---:|
+| 30,000 | 2.6 ± 0.3 | 8.1 ± 0.3 | 19.1 |
+| 100,000 | 9.9 ± 0.5 | 23.1 ± 0.8 | 34.4 |
+| 300,000 | 26.5 ± 1.6 | 47.1 ± 0.9 | 58.9 |
+| 1,000,000 | – | 88.1 ± 1.0 | 106.1 |
+
+The formula comes from [the study of the Tokyo Stock Exchange](https://arxiv.org/abs/2411.13965). It says that an order pushes the price by 0.842 times the range of the day, from its lowest to its highest price, times the order's part of the day's trading to the power of 0.489. That is almost the square root. From 100,000 shares up, the push among investors was 67% to 83% of what this formula gives.
+
+This is still not a copy of a real market. The push grows like the square root only for very large orders: 3.3 times as many shares pushed the price 1.87 ± 0.02 times as far from 300,000 shares on, but 2.86 ± 0.16 times from 30,000 on. The square root of 3.3 is 1.8. [Bucci and others](https://arxiv.org/abs/1811.05230) found both kinds of growth in real markets, but there the square root begins at about 0.1% of a day's trading, and here at about 4%. And market makers lose 23,822 ± 1,729 a day here, which real ones would not put up with.
+
+### How much does that depend on people's habits?
+
+**A lot. With other habits, or another number of investors, ten times as many shares pushed the price 1.7 to 5.8 times as far.**
+
+| Investors | They change their mind in a day by | 100,000 shares push the price by (bp) | 1,000,000 by (bp) | Times as far |
+|---:|---:|---:|---:|---:|
+| 20,000 | Never | 50.7 ± 1.2 | 83.8 ± 1.5 | 1.65 ± 0.02 |
+| 20,000 | 0.5% | 23.1 ± 0.8 | 88.1 ± 1.0 | 3.81 ± 0.10 |
+| 20,000 | 1% | 23.0 ± 0.5 | 123.8 ± 0.5 | 5.39 ± 0.10 |
+| 10,000 | 0.5% | 59.5 ± 2.9 | 156.2 ± 3.5 | 2.63 ± 0.09 |
+| 40,000 | 0.5% | 9.1 ± 0.4 | 53.2 ± 0.6 | 5.83 ± 0.17 |
+
+Nobody knows how much real people change their mind, so the number itself proves little. The more they do, the sooner others wait close to the price again, and the more a large order is like many small ones. The number of investors matters too. With twice as many of them, the same order is only half as large for this market, and small orders push the price almost in proportion to their size.
+
+Half a percent a day and ten days were chosen because the gap then reaches about 1% from the price, as [Donier and others](https://arxiv.org/abs/1412.0141) expect. The number of investors was chosen so that an order costs roughly what the formula says. What the test does show is that a gap around the price makes large orders cheaper per share, and that such a gap appears by itself when people wait for their price.
 
 ## Can you beat the computer?
 
@@ -210,13 +294,13 @@ Buying at once and selling at once again costs 2.3 bp, for the spread and two fe
 
 ### Can a buyer use the hint?
 
-**Yes, but only a quick one. Stepping back while mostly sellers were waiting saved 21% of the cost with ten looks a second. With a look every 20 seconds it made no clear difference.**
+**Yes, above all a quick one. Stepping back while mostly sellers were waiting saved 15% of the cost with ten looks a second, but only 3% with a look every 20 seconds.**
 
-Someone who wants to buy anyway does not have to trade twice to use the hint. Here a buyer wants 20,000 shares in 10 minutes, waits at the best price, and pays more only when it is late. That costs 1.48 ± 0.05 bp above the price on the same day without the buyer. If fewer than 30% of the other shares at the best prices are for buying, the price is likely to fall, and the shares will soon be cheaper. So the buyer steps back until the next look.
+Someone who wants to buy anyway does not have to trade twice to use the hint. Here a buyer wants 20,000 shares in 10 minutes, waits at the best price, and pays more only when it is late. That costs 2.08 ± 0.04 bp above the price on the same day without the buyer. If fewer than 30% of the other shares at the best prices are for buying, the price is likely to fall, and the shares will soon be cheaper. So the buyer steps back until the next look. This was tried every 15 minutes on 40 days, always in copies of the same market.
 
 ![How much the hint saves a buyer](images/hint.svg)
 
-The price moves every 1.2 seconds on average, so the hint is soon out of date. Whoever steps back because of an old one gives up a place in the queue for nothing. The expert computer in [the race](#can-you-beat-the-computer) looks ten times a second.
+The price moves every 1.2 seconds on average, so the hint is soon out of date. Whoever steps back because of an old one gives up a place in the queue for nothing. But one look a second was enough: ten did not save clearly more. The expert computer in [the race](#can-you-beat-the-computer) looks ten times a second.
 
 ## What one fast trader changes
 

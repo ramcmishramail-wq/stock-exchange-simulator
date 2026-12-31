@@ -57,6 +57,17 @@ func TestRaceBegins(t *testing.T) {
 	}
 }
 
+// Both sides begin in the same market, whether it can be copied or has to be played again.
+func TestRaceIsFair(t *testing.T) {
+	for _, withLoner := range []bool{false, true} {
+		m := crowded(t, "thin", withLoner)
+		m.must(t, Request{Op: "race", Level: "hard", Seed: 7})
+		if you := digest(m.sim); digest(m.race.rival.sim) != you || digest(m.without) != you {
+			t.Errorf("with a loner %v: the three markets of a race differ before it begins", withLoner)
+		}
+	}
+}
+
 // Whoever does exactly what the computer does must end up exactly where it does.
 func TestRaceWithEqualTradesIsATie(t *testing.T) {
 	for level, order := range levels {

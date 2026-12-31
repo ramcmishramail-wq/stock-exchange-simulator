@@ -452,6 +452,14 @@ func compare(t *testing.T, cfg Config, commands func(nextID uint64) (Command, bo
 	t.Helper()
 	e, m := NewEngine(cfg), newModel(cfg)
 	for i := 0; ; i++ {
+		if i%60 == 59 { // go on with a copy, and ruin the original
+			old := e
+			e = old.Clone()
+			for id, o := range old.orders {
+				old.Apply(Command{Action: Cancel, Owner: o.owner, OrderID: id})
+			}
+			old.Apply(Command{Owner: 1, Side: Sell, Price: 1, Qty: 1})
+		}
 		c, ok := commands(e.nextID)
 		if !ok {
 			return

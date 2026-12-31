@@ -53,6 +53,38 @@ func NewEngine(cfg Config) *Engine {
 	return e
 }
 
+// Clone returns a copy of the engine at this moment. From here on the two are separate:
+// the same commands give the same events in both.
+func (e *Engine) Clone() *Engine {
+	c := *e
+	c.events = nil
+	c.orders = make(map[uint64]*order, len(e.orders))
+	for id, o := range e.orders {
+		twin := *o
+		twin.level, twin.prev, twin.next = nil, nil, nil
+		c.orders[id] = &twin
+	}
+	twins := func(orders []*order) (out []*order) {
+		for _, o := range orders {
+			out = append(out, c.orders[o.id])
+		}
+		return out
+	}
+	c.stops, c.pending = twins(e.stops), twins(e.pending)
+	book := func(l ladder) ladder {
+		levels := make([]*level, len(l.levels))
+		for i, lv := range l.levels {
+			levels[i] = &level{price: lv.price}
+			for o := lv.head; o != nil; o = o.next {
+				levels[i].push(c.orders[o.id])
+			}
+		}
+		return ladder{l.side, levels}
+	}
+	c.bids, c.asks = book(e.bids), book(e.asks)
+	return &c
+}
+
 // Apply runs one command and returns its events in order. The slice is reused
 // by the next call, so copy anything that must outlive it.
 func (e *Engine) Apply(c Command) []Event {

@@ -37,6 +37,7 @@ number of candles (at most 500; without it, 90).
 | `buyers` | The part of the shares at the two best prices that is for buying, from 0 to 1, not counting yours |
 | `bars` | Candles, oldest first: `t` time, `o` `h` `l` `c` prices, `v` volume, `x` true value (0 during a race), and once you have placed an order `w`, the price without you |
 | `heat` | How many shares were waiting at each price at the end of each candle: `low`, `step`, `rows`, `most` and `cells`. [`live.Heat`](../live/live.go) explains the format |
+| `wishes` | How many shares [investors](how-it-works.md#investors) would trade in each row of `heat`, from the lowest price up, or null if there are none |
 | `tape` | The latest trades, newest first: `id`, `t` time, `p` price, `q` shares, `s` who traded at once (`buy` or `sell`, or `none` in an auction), and `y` if you took part |
 | `notes` | What happened to your orders, newest first: `id`, `t` time and `text` |
 | `kinds` | For each `kind` of trader: the number of `traders`, and their `position`, `profit`, `fees` paid and `volume` |

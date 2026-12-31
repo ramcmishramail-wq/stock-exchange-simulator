@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -110,15 +111,17 @@ func TestVerdictOnlyClaimsWhatTheNumbersShow(t *testing.T) {
 	}
 }
 
-func TestStayVerdict(t *testing.T) {
-	days := func(worst ...float64) (out []sim.Metrics) {
-		for _, w := range worst {
-			out = append(out, sim.Metrics{WorstTrade: w})
-		}
-		return out
+// crashes makes days with these worst trades.
+func crashes(worst ...float64) (days []sim.Metrics) {
+	for _, w := range worst {
+		days = append(days, sim.Metrics{WorstTrade: w})
 	}
-	none, deep := days(400, 401, 402), days(900, 901, 902)
-	better, same, worse := days(200, 202, 201), days(405, 396, 402), days(500, 502, 501)
+	return days
+}
+
+func TestStayVerdict(t *testing.T) {
+	none, deep := crashes(400, 401, 402), crashes(900, 901, 902)
+	better, same, worse := crashes(200, 202, 201), crashes(405, 396, 402), crashes(500, 502, 501)
 	got := stayVerdict([][][]sim.Metrics{{none, better, same}, {none, better, worse}, {deep, better, worse}})
 	want := "Halts with a visible auction price always made the crash shallower." +
 		" With a hidden price they did so in 1 of 3 cases, and made it deeper in 1." +
@@ -129,6 +132,25 @@ func TestStayVerdict(t *testing.T) {
 	got = stayVerdict([][][]sim.Metrics{{none, better, same}, {none, same, same}})
 	if want := "Halts with a visible auction price made the crash shallower in 1 of 2 cases. With a hidden price they did so in 0 of 2 cases, and made it deeper in 0."; got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
+func TestCrashLimitVerdicts(t *testing.T) {
+	deep, same, less, more := crashes(400, 401, 402), crashes(405, 396, 402), crashes(200, 202, 201), crashes(900, 902, 901)
+	halted, often := slices.Clone(same), slices.Clone(same)
+	halted[1].Halts, often[1].Halts = 1, 2
+	amounts := []variant{{label: "100"}, {label: "200"}, {label: "400"}, {label: "800"}}
+	for _, c := range []struct{ got, want string }{
+		{amountVerdict(amounts, [][][]sim.Metrics{{deep, less}, {deep, less}, {deep, less}, {deep, more}}), "Halts with a visible auction price made the crash shallower with 100, 200 and 400 shares, and deeper with 800."},
+		{amountVerdict(amounts, [][][]sim.Metrics{{deep, less}, {deep, same}, {deep, same}, {deep, same}}), "Halts with a visible auction price made the crash shallower with 100 shares."},
+		{amountVerdict(amounts, [][][]sim.Metrics{{deep, same}, {deep, more}, {deep, more}, {deep, more}}), "Halts with a visible auction price never made the crash clearly shallower."},
+		{strangersVerdict([][][]sim.Metrics{{less, less, less}, {deep, halted, same}}, deep), "Among investors, the crash was much shallower: without halts, the worst trade was 201 bp below the true value, instead of 401 bp. It hardly ever set off a halt, even with five times as many shares (0.3 a day), so these made no clear difference."},
+		{strangersVerdict([][][]sim.Metrics{{deep, deep, deep}, {deep, often, same}}, same), "Among investors, the crash was no shallower. Halts made no clear difference."},
+		{strangersVerdict([][][]sim.Metrics{{deep, deep, deep}, {deep, same, less}}, same), "Among investors, the crash was no shallower. Halts made a difference here too."},
+	} {
+		if c.got != c.want {
+			t.Errorf("got  %s\nwant %s", c.got, c.want)
+		}
 	}
 }
 
@@ -199,6 +221,8 @@ func TestBookVerdicts(t *testing.T) {
 		{betweenVerdict(Estimate{81, 0.4}, 0.95), "The simulated share lies between the two real ones."},
 		{betweenVerdict(Estimate{95, 0.4}, 0.95), "The link is even stronger here than for either real share."},
 		{betweenVerdict(Estimate{55, 0.4}, 0.95), "The link is weaker here than for either real share."},
+		{enoughVerdict(Estimate{0.1, 0.1}), "But one look a second was enough: ten did not save clearly more."},
+		{enoughVerdict(Estimate{0.4, 0.1}), "So even ten looks a second saved clearly more than one."},
 		{payVerdict(Estimate{1, 0.1}, 1.8, 0.3), "Buying at once and selling at once again costs 2.4 bp, for the spread and two fees. Even in the last row, the price was only 1.0 bp higher after ten seconds. So the hint is real, but too small to pay for a trade of its own."},
 		{payVerdict(Estimate{3, 0.1}, 1.8, 0.3), "Buying at once and selling at once again costs 2.4 bp, for the spread and two fees. In the last row, the price was 3.0 bp higher after ten seconds. So the hint could pay for a trade of its own."},
 	} {
@@ -207,9 +231,10 @@ func TestBookVerdicts(t *testing.T) {
 		}
 	}
 	for want, c := range map[string][2]Estimate{
-		"Yes, but only a quick one. Stepping back while mostly sellers were waiting saved 21% of the cost with ten looks a second. With a look every 20 seconds it made no clear difference.":  {{21, 3}, {3, 3}},
-		"Yes, but only a quick one. Stepping back while mostly sellers were waiting saved 21% of the cost with ten looks a second. With a look every 20 seconds, the same rule cost 25% more.": {{21, 3}, {-25, 3}},
-		"Yes. Stepping back while mostly sellers were waiting saved 21% of the cost with ten looks a second. Even with a look every 20 seconds it saved 18%.":                                  {{21, 3}, {18, 3}},
+		"Yes, but only a quick one. Stepping back while mostly sellers were waiting saved 21% of the cost with ten looks a second, and made no clear difference with a look every 20 seconds.": {{21, 3}, {3, 3}},
+		"Yes, but only a quick one. Stepping back while mostly sellers were waiting saved 21% of the cost with ten looks a second, and cost 25% more with a look every 20 seconds.":            {{21, 3}, {-25, 3}},
+		"Yes, above all a quick one. Stepping back while mostly sellers were waiting saved 21% of the cost with ten looks a second, but only 4% with a look every 20 seconds.":                 {{21, 1}, {4, 1}},
+		"Yes. Stepping back while mostly sellers were waiting saved 21% of the cost with ten looks a second, and 18% with a look every 20 seconds.":                                            {{21, 3}, {18, 3}},
 		"Not clearly. Stepping back while mostly sellers were waiting made no clear difference, even with ten looks a second.":                                                                 {{2, 3}, {-25, 3}},
 		"No. Stepping back while mostly sellers were waiting cost 12% more, even with ten looks a second.":                                                                                     {{-12, 3}, {-25, 3}},
 	} {
@@ -347,6 +372,23 @@ func TestResultsSupportTheText(t *testing.T) {
 			clearly(learning["4 times as strong"][kurt], learning["2 times as strong"][kurt]) &&
 			clearly(learning["8 times as strong"][kurt], learning["4 times as strong"][kurt]))
 
+	// The first column of this table is not unique.
+	crowds := map[string]Estimate{}
+	_, text, _ = strings.Cut(results, "\n### How much does that depend on people's habits?\n")
+	text, _, _ = strings.Cut(text, "\n\nNobody knows how much")
+	for _, line := range strings.Split(text, "\n") {
+		if cells := strings.Split(line, "|"); len(cells) == 7 {
+			var e Estimate
+			fmt.Sscanf(cells[5], " %f ± %f", &e.Mean, &e.Err)
+			crowds[strings.TrimSpace(cells[1])+", "+strings.TrimSpace(cells[2])] = e
+		}
+	}
+	support("the more people change their mind, the more a large order is like many small ones",
+		clearly(crowds["20,000, 0.5%"], crowds["20,000, Never"]) && clearly(crowds["20,000, 1%"], crowds["20,000, 0.5%"]))
+	support("with more investors, ten times as many shares push the price more times as far",
+		clearly(crowds["20,000, 0.5%"], crowds["10,000, 0.5%"]) && clearly(crowds["40,000, 0.5%"], crowds["20,000, 0.5%"]))
+	support("the gap makes large orders cheaper", strings.Contains(results, "So what makes the difference is that few are left close to the price."))
+
 	// The page of the live view repeats the first claim, and the expert computer relies
 	// on the second.
 	waiting := published(t, "### Does the order book show where the price goes next?")
@@ -420,7 +462,7 @@ func TestReadmeRepeatsTheResults(t *testing.T) {
 	// Sentences that quote a number.
 	flat := strings.Join(strings.Fields(readme), " ")
 	for _, c := range [][2]string{
-		{"changed the average price by 11 times what the slow order cost", "changed the average price by 11 times what the slow purchase cost"},
+		{"changed the average price by 12 times what the slow order cost", "changed the average price by 12 times what the slow purchase cost"},
 		{"about 1.2% of a day's trading", "about 1% of a day's trading"},
 		{"ways to play were tried in 120 races each", "ways to play were tried in 120 races each"},
 		{"You both buy 20,000 shares in 10 minutes", "You each buy 20,000 shares in ten minutes"},
@@ -428,11 +470,15 @@ func TestReadmeRepeatsTheResults(t *testing.T) {
 		{"The simulated share lies between the two real ones", "the simulated share lies between two of them"},
 		{"the price was only 1.0 bp higher after ten seconds", "Ten seconds later the price was only 0.010% higher"},
 		{"Buying at once and selling at once again costs 2.3 bp", "buying and selling at once costs 0.023%"},
-		{"Stepping back while mostly sellers were waiting saved 21% of the cost with ten looks a second. With a look every 20 seconds it made no clear difference.", "Stepping back while mostly sellers were waiting saved 21% of the cost with ten looks a second. With a look every 20 seconds it made no clear difference."},
+		{"Stepping back while mostly sellers were waiting saved 15% of the cost with ten looks a second, but only 3% with a look every 20 seconds.", "Stepping back while mostly sellers were waiting saved 15% of the cost with ten looks a second, but only 3% with a look every 20 seconds."},
 		{"for shares worth about 2 million", "The shares are worth about 2 million"},
 		{"win back 59% of what they had lost", "won back at most 59% of it"},
 		{"the quoted spread rose from 1.79 to 4.66 bp", "2.6 times as wide"},
-		{"pushed the price 9.0 ± 1.1 times as far", "about nine times as far"},
+		{"Among investors, the crash was much shallower: without halts, the worst trade was 87 bp below the true value, instead of 480 bp. It hardly ever set off a halt", "Among 20,000 investors who each wait for a price of their own, the same crash was only 0.87% deep, and halts had nothing to do."},
+		{"Ten times as many shares pushed the price 10.1 ± 1.1 times as far.", "Ten times as many shares push the price about ten times as far"},
+		{"ten times as many shares pushed the price 3.8 ± 0.1 times as far", "ten times as many shares push the price only 3.8 times as far"},
+		{"With other habits, or another number of investors, ten times as many shares pushed the price 1.7 to 5.8 times as far.", "With other habits it was 1.7 to 5.8 times"},
+		{"[found 2.5 to 5 times](https://arxiv.org/abs/1311.6262)", "[found 2.5 to 5](https://arxiv.org/abs/1311.6262)"},
 		{"returns became harder to predict", "its next move becomes harder to predict"},
 		{"The price also stayed closer to the true value", "The price then follows the true value more closely"},
 	} {
@@ -501,7 +547,7 @@ func TestReport(t *testing.T) {
 			t.Errorf("the report contains %s", bad)
 		}
 	}
-	for _, name := range []string{"book.svg", "crash.svg", "day.svg", "hint.svg", "large.svg", "learning.svg", "profit.svg", "speed.svg"} {
+	for _, name := range []string{"book.svg", "crash.svg", "day.svg", "gap.svg", "hint.svg", "large.svg", "learning.svg", "minds.svg", "profit.svg", "push.svg", "speed.svg"} {
 		svg, err := os.ReadFile(filepath.Join(dir, "images", name))
 		if err != nil || len(svg) == 0 {
 			t.Errorf("%s is missing or empty", name)

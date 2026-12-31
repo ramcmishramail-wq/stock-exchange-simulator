@@ -164,6 +164,24 @@ If you want many shares and have time, let package `algo` trade them
 work := algo.Order{Side: engine.Buy, Shares: 20_000, Seconds: 600, Patient: true}.New(t.Trader)
 ```
 
+## Ask what would have happened
+
+A running market can be copied, and the copy goes on exactly as the original would. So change something in the
+copy, such as some news, and compare the two. `Clone` on a [`sim.Sim`](../sim/sim.go) makes the copy, if every
+strategy in the market can copy itself. For this one, that takes one more method:
+
+```go
+// Clone lets the whole market be copied while the strategy is in it.
+func (t *trend) Clone(trader *sim.Trader) sim.Strategy {
+	c := *t
+	c.Trader = trader
+	return &c
+}
+```
+
+The two must not share anything that changes, so a strategy that keeps a slice or a map has to copy that too.
+Without this method everything else still works, but the live view then has to play the whole day twice.
+
 ## Compare two versions fairly
 
 Day 1 always has the same news and the same other traders, whatever your strategy does. So compare two

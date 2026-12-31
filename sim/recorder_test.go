@@ -136,7 +136,7 @@ func link(xs []float64, steps int) float64 {
 }
 
 func TestMeasurementsFromAPlainRecord(t *testing.T) {
-	for _, scenario := range []string{"normal", "fast-trader", "flash-crash", "flash-crash-blind-halt", "no-makers"} {
+	for _, scenario := range []string{"normal", "fast-trader", "investors", "flash-crash", "flash-crash-blind-halt", "no-makers"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
 			s := New(config(t, scenario, 11, 2*hour), nil)
@@ -148,7 +148,7 @@ func TestMeasurementsFromAPlainRecord(t *testing.T) {
 			m := r.Metrics()
 
 			var spreads, sizes, gaps, returns, jumps []float64
-			open, high, fall := 0, 0.0, 0.0
+			open, high, low, fall := 0, 0.0, math.Inf(1), 0.0
 			for i, x := range d.seconds {
 				if i >= 10 && i%10 == 0 {
 					change := math.Log(x.mid / d.seconds[i-10].mid)
@@ -164,7 +164,7 @@ func TestMeasurementsFromAPlainRecord(t *testing.T) {
 				}
 				open++
 				gaps = append(gaps, math.Pow(x.mid/x.value-1, 2))
-				high = max(high, x.mid)
+				high, low = max(high, x.mid), min(low, x.mid)
 				fall = max(fall, 1-x.mid/high)
 				if x.bid > 0 {
 					spreads, sizes = append(spreads, (x.ask-x.bid)/x.mid), append(sizes, (x.bids+x.asks)/2)
@@ -236,6 +236,7 @@ func TestMeasurementsFromAPlainRecord(t *testing.T) {
 				{"seller's discount", m.SellerCost, soldFor / max(1, sold)},
 				{"discount after halts", m.ReopenError, reopenedAt / max(1, reopened)},
 				{"largest fall", m.MaxDrawdown, fall},
+				{"range of the day", m.DayRange, (high - low) / low},
 			} {
 				if math.IsNaN(c.want) || math.Abs(c.got-c.want) > 1e-6*max(1, math.Abs(c.want)) {
 					t.Errorf("%s: the recorder says %v, and the plain record %v", c.name, c.got, c.want)

@@ -86,9 +86,13 @@ func (m *Market) startRace(r Request) error {
 	if err := m.restart(cfg); err != nil {
 		return err
 	}
-	rival := sim.New(m.sim.Config, nil)
-	for range WarmUp * sim.StepsPerSecond {
-		rival.Step()
+	m.split()
+	rival, err := m.sim.Clone()
+	if err != nil { // it cannot be copied, so play it again
+		rival = sim.New(m.sim.Config, nil)
+		for range WarmUp * sim.StepsPerSecond {
+			rival.Step()
+		}
 	}
 	m.race = &race{
 		level: r.Level, ends: m.sim.Second() + raceSeconds, you: &buyer{sim: m.sim}, rival: &buyer{sim: rival},

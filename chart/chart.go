@@ -6,6 +6,8 @@ import (
 	"html"
 	"math"
 	"strings"
+
+	"github.com/ramcmishramail-wq/stock-exchange-simulator/internal/format"
 )
 
 // Colours for up to three series, chosen to stay apart for colour-blind readers.
@@ -108,7 +110,11 @@ func (l Lines) SVG() string {
 	for k := 0; lo+float64(k)*step <= hi+step/2; k++ {
 		y := lo + float64(k)*step
 		c.add(`<line x1="%.1f" x2="%.1f" y1="%.1f" y2="%.1f" stroke="%s"/>`, left, width-right, py(y), py(y), grid)
-		c.text(left-8, py(y)+4, 12, muted, "end", "400", fmt.Sprintf("%.*f", decimals, y))
+		label := fmt.Sprintf("%.*f", decimals, y)
+		if decimals == 0 {
+			label = format.Thousands(int64(math.Round(y)))
+		}
+		c.text(left-8, py(y)+4, 12, muted, "end", "400", label)
 	}
 	end := l.X0 + l.DX*float64(n-1)
 	for v := math.Ceil(l.X0/l.XTick) * l.XTick; v <= end+l.DX/2; v += l.XTick {

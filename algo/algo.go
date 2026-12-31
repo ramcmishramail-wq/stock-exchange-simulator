@@ -3,6 +3,8 @@
 package algo
 
 import (
+	"slices"
+
 	"github.com/ramcmishramail-wq/stock-exchange-simulator/engine"
 	"github.com/ramcmishramail-wq/stock-exchange-simulator/sim"
 )
@@ -66,6 +68,14 @@ func (o Order) New(t *sim.Trader) *Work {
 	w := &Work{Order: o, trader: t}
 	t.OnFill = w.filled
 	return w
+}
+
+// Clone returns a copy that goes on trading for another trader: see sim.Cloner.
+func (w *Work) Clone(t *sim.Trader) sim.Strategy {
+	c := *w
+	c.trader, c.Fills, c.early = t, slices.Clone(w.Fills), nil
+	t.OnFill = c.filled
+	return &c
 }
 
 // Finished reports whether there is nothing left to do.

@@ -4,6 +4,7 @@ package venue
 
 import (
 	"errors"
+	"maps"
 
 	"github.com/ramcmishramail-wq/stock-exchange-simulator/engine"
 	"github.com/ramcmishramail-wq/stock-exchange-simulator/journal"
@@ -40,6 +41,12 @@ func New(cfg Config, j *journal.Writer) *Venue {
 		digest:  journal.NewDigest(),
 		journal: j,
 	}
+}
+
+// Clone returns a separate copy of the venue at this moment, with the same orders and
+// accounts. The copy keeps no journal, and nobody listens to it yet.
+func (v *Venue) Clone() *Venue {
+	return &Venue{Engine: v.Engine.Clone(), Ledger: v.Ledger.Clone(), limits: maps.Clone(v.limits), digest: v.digest.Clone()}
 }
 
 // Listen adds a function that sees every batch of events after the accounts are

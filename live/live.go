@@ -33,7 +33,7 @@ const (
 // concurrent use.
 type Market struct {
 	sim     *sim.Sim
-	without *sim.Sim // the same market without your orders
+	without *sim.Sim // the same market without your orders: see split
 	journal *journal.Writer
 	speed   float64
 	paused  bool
@@ -91,10 +91,21 @@ func New(cfg sim.Config, j *journal.Writer) *Market {
 }
 
 func (m *Market) open(cfg sim.Config, j *journal.Writer) {
-	m.sim, m.without, m.journal = sim.New(cfg, j), sim.New(cfg, nil), j
+	m.sim, m.journal = sim.New(cfg, j), j
+	if _, err := m.sim.Clone(); err != nil {
+		m.without = sim.New(cfg, nil) // it cannot be copied later, so it is played twice from the start
+	}
 	m.sim.Venue.Listen(m.observe)
 	for range WarmUp * sim.StepsPerSecond {
 		m.step()
+	}
+}
+
+// split begins to play the same market without you beside yours. Until your first order
+// the two would be alike, so it is made by copying yours just before.
+func (m *Market) split() {
+	if m.without == nil {
+		m.without, _ = m.sim.Clone()
 	}
 }
 
@@ -110,7 +121,9 @@ func (m *Market) restart(cfg sim.Config) error {
 }
 
 func (m *Market) step() {
-	m.without.Step()
+	if m.without != nil {
+		m.without.Step()
+	}
 	m.sim.Step()
 	if m.large != nil {
 		m.withLarge(m.large.Act)
@@ -291,7 +304,8 @@ type Snapshot struct {
 	Buyers     float64              `json:"buyers"` // see sim.Trader
 	Bars       []Bar                `json:"bars"`
 	Heat       Heat                 `json:"heat"`
-	Tape       []Print              `json:"tape"` // newest first
+	Wishes     []int64              `json:"wishes"` // shares that investors would trade in each row of Heat, or null without investors
+	Tape       []Print              `json:"tape"`   // newest first
 	Notes      []Note               `json:"notes"`
 	Kinds      []sim.KindMetrics    `json:"kinds"`
 	Fees       float64              `json:"fees"`
@@ -363,6 +377,7 @@ func (m *Market) Snapshot(barLength int64, count int) Snapshot {
 		}
 	}
 	out.Heat = heat(out.Bars)
+	out.Wishes = wishes(s.Wishes(), out.Heat)
 	if auction && !out.Blind {
 		out.Indicative = v.Engine.Indicative()
 	}
@@ -484,6 +499,20 @@ func heat(bars []Bar) Heat {
 	return h
 }
 
+// wishes adds up what investors have in mind, in the rows of the heat map.
+func wishes(all []sim.Wish, h Heat) []int64 {
+	if len(all) == 0 {
+		return nil
+	}
+	out := make([]int64, h.Rows)
+	for _, w := range all {
+		if w.Price >= h.Low && w.Price < h.Low+int64(h.Rows)*h.Step {
+			out[(w.Price-h.Low)/h.Step] += w.Shares
+		}
+	}
+	return out
+}
+
 // Request is something the person at the screen asks for.
 type Request struct {
 	Op string `json:"op"` // see docs/api.md
@@ -534,10 +563,13 @@ func (m *Market) Do(r Request) error {
 	}
 	switch r.Op {
 	case "order":
+		m.split()
 		return m.order(r)
 	case "wait":
+		m.split()
 		return m.wait(r)
 	case "large":
+		m.split()
 		return m.startLarge(r)
 	case "cancel-large":
 		m.stopLarge()
@@ -570,10 +602,14 @@ func (m *Market) Do(r Request) error {
 			return errors.New("news can move the value by at most 1,000 basis points")
 		}
 		m.sim.News(r.Bps)
-		m.without.News(r.Bps)
+		if m.without != nil {
+			m.without.News(r.Bps)
+		}
 	case "dump":
 		m.sim.Dump(200_000, 2_000)
-		m.without.Dump(200_000, 2_000)
+		if m.without != nil {
+			m.without.Dump(200_000, 2_000)
+		}
 	case "reset":
 		cfg, err := sim.NewConfig(r.Scenario, r.Seed)
 		if err != nil {

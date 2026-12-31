@@ -93,7 +93,7 @@ WebAssembly calculates in the same way on every processor.
 
 Time moves in steps of a tenth of a second. In each step the traders act one after another in a random
 order. The share has a true value that wanders and sometimes jumps on news. The value traders have a
-rough idea of it, the fast trader knows it, and nobody else does.
+rough idea of it, the fast trader knows it, and nobody else does. Investors only hear the news.
 
 | Trader | Count | What it does |
 |---|---:|---|
@@ -103,10 +103,31 @@ rough idea of it, the fast trader knows it, and nobody else does.
 | Noise | 60 | Buys and sells at random |
 | Institution | 3 | Works large orders over 5 to 20 minutes with icebergs, and crosses the spread when it falls behind schedule |
 | Fast trader | 1, only in `fast-trader` | Learns the true value the moment it changes, takes every price that is out of date, and lets go of its position at the best price |
+| [Investor](#investors) | 20,000, only in `investors` | Has a price in mind, tells nobody, and trades when the market reaches it |
 
 The news and every trader have their own random numbers, which depend only on the seed. So two
 scenarios with the same seed have the same news and the same traders, apart from what the scenario
 changes, and can be compared day by day.
+
+### Investors
+
+In a real market nobody knows what a share is worth. The `investors` scenario takes that seriously: it has
+no value traders, and 20,000 investors in their place.
+
+- Each has a price in mind, up to 3% above or below the market's, at which to sell or buy some 1,500 shares.
+- They tell nobody. They place no order that waits, so the order book does not show them.
+- About once a minute an investor looks at the market, and trades at once if it has reached that price. In an
+  auction they place an order instead, and take back what has not traded.
+- News that changes what the share is worth changes the price in mind as much. Besides that, everyone changes
+  their mind a little all the time, typically by 0.5% in a day.
+- After ten days on average they choose another price, close to what the market's is by then.
+
+Hardly anyone has a price in mind that is close to the market's, because the market has been there and they
+have traded. There are more and more of them the further away you look. A market in which nobody has traded
+before gets this shape by itself within some days, and then keeps it. The scenario begins as if that had
+already happened. [The results](results.md#why-is-it-only-three-times-in-real-markets) show what it does to
+large orders. In the live view, bars at the right edge of the chart show how many shares investors have in
+mind at each price.
 
 ### Large orders
 
@@ -126,9 +147,12 @@ All of them wait while an auction runs, and trade whatever is left when their ti
 
 ### The market without you
 
-The live view plays every day twice at the same time: once with your orders and once without. Until your
-first order, the two are the same down to the last event. After it, the dotted line in the chart shows the
-price in the market without you. In a real market nobody can see that. It can only be estimated.
+A running market can be copied, with everything in it. Two copies that get the same orders stay the same down
+to the last event, so a copy shows what would have happened if someone had acted differently.
+[The results](results.md#what-does-it-cost-to-buy-a-lot-of-shares) use that to measure what a large order costs.
+
+The live view makes such a copy just before your first order, and plays it on without you. The dotted line in
+the chart shows the price in it. In a real market nobody can see that. It can only be estimated.
 
 A small gap between the two prices is not always your doing. One order can change who trades first, and
 after that the two days drift a little apart by chance.

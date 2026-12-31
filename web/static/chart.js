@@ -48,17 +48,24 @@ function drawHeat(g, { heat, bars }, rgb, x, y, slot) {
   g.drawImage(glow, x(0) - slot / 2, top, slot * bars.length, bottom - top);
 }
 
-// waitingAt is about how many shares waited near a price at the end of bar i.
-export function waitingAt({ heat }, i, at) {
+// waitingAt is about how many shares waited near a price at the end of bar i, and how
+// many investors have in mind there now.
+export function waitingAt({ heat, wishes }, i, at) {
   const row = Math.floor((Math.round(at) - heat.low) / heat.step);
   if (!heat.cells || i < 0 || row < 0 || row >= heat.rows) return null;
-  const shares = heat.most * (SCALE.indexOf(heat.cells[i * heat.rows + row]) / 63) ** 2;
-  const round = 10 ** Math.max(0, Math.floor(Math.log10(shares || 1)) - 1);
-  return { shares: Math.round(shares / round) * round, low: heat.low + row * heat.step, step: heat.step };
+  const about = (n) => {
+    const round = 10 ** Math.max(0, Math.floor(Math.log10(n || 1)) - 1);
+    return Math.round(n / round) * round;
+  };
+  return {
+    shares: about(heat.most * (SCALE.indexOf(heat.cells[i * heat.rows + row]) / 63) ** 2),
+    wishes: about(wishes?.[row] ?? 0),
+    low: heat.low + row * heat.step, step: heat.step,
+  };
 }
 
 // drawChart returns the price scale, or nothing if there is nothing to draw yet.
-export function drawChart(canvas, state, { bar, count, truth, without, heat, hover }) {
+export function drawChart(canvas, state, { bar, count, truth, without, heat, wishes, hover }) {
   const w = canvas.clientWidth, h = canvas.clientHeight, dpr = devicePixelRatio || 1;
   if (!w || !h || !state.bars.length) return;
   if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
@@ -89,14 +96,22 @@ export function drawChart(canvas, state, { bar, count, truth, without, heat, hov
   const y = (p) => 6 + ((hi - p) / (hi - lo)) * (priceH - 6);
   const x = (i) => (first + i + 0.5) * slot;
 
-  if (heat) {
-    g.save();
-    g.beginPath();
-    g.rect(0, 0, plotW, priceH);
-    g.clip();
-    drawHeat(g, state, [122, 142, 255], x, y, slot);
-    g.restore();
+  g.save();
+  g.beginPath();
+  g.rect(0, 0, plotW, priceH);
+  g.clip();
+  if (heat) drawHeat(g, state, [122, 142, 255], x, y, slot);
+  if (wishes && state.wishes) {
+    // Bars that grow from the right edge: buyers below the price, and sellers above.
+    const { low, step } = state.heat, longest = Math.max(1, ...state.wishes);
+    g.globalAlpha = 0.45;
+    state.wishes.forEach((shares, row) => {
+      const from = low + row * step, length = (shares / longest) * plotW * 0.3;
+      g.fillStyle = from < state.last ? colour.buy : colour.sell;
+      g.fillRect(plotW - length, y(from + step - 0.5), length, y(from - 0.5) - y(from + step - 0.5));
+    });
   }
+  g.restore();
 
   // Grid and price labels.
   const step = niceStep(hi - lo, Math.max(3, priceH / 60));

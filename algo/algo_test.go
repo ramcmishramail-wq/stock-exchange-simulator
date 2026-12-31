@@ -267,3 +267,26 @@ func TestLargeOrderWaitsOutAuctions(t *testing.T) {
 		}
 	}
 }
+
+// A copy of the market takes over the orders that are being worked in it, and what the
+// copy trades does not count for the original.
+func TestCopiedOrderGoesOnAlike(t *testing.T) {
+	for style, o := range styles {
+		o.Side, o.Shares, o.Start, o.Seconds = engine.Buy, 20_000, 300, 600
+		s, w := market(t, o)
+		run(s, 500.3)
+		twin, err := s.Clone()
+		if err != nil {
+			t.Fatal(err)
+		}
+		done, trades := w.Done, len(w.Fills)
+		run(twin, 1000)
+		if done == 0 || done == o.Shares || w.Done != done || len(w.Fills) != trades {
+			t.Errorf("%s: the order had traded %d shares when it was copied, and %d after the copy went on", style, done, w.Done)
+		}
+		run(s, 1000)
+		if twin.Venue.Digest().String() != s.Venue.Digest().String() || !w.Finished() {
+			t.Errorf("%s: the copy went on differently", style)
+		}
+	}
+}

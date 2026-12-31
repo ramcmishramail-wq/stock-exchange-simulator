@@ -1,9 +1,10 @@
 package sim
 
 import (
+	"fmt"
 	"hash/fnv"
+	"maps"
 	"math"
-	"math/rand/v2"
 	"slices"
 
 	"github.com/ramcmishramail-wq/stock-exchange-simulator/engine"
@@ -23,10 +24,11 @@ const (
 	KindInstitution Kind = "Institution"
 	KindFast        Kind = "Fast trader"
 	KindSeller      Kind = "Distressed seller"
+	KindInvestor    Kind = "Investor"
 )
 
 // Kinds lists every kind in display order.
-var Kinds = []Kind{KindYou, KindMaker, KindValue, KindMomentum, KindNoise, KindInstitution, KindFast, KindSeller}
+var Kinds = []Kind{KindYou, KindMaker, KindValue, KindMomentum, KindNoise, KindInstitution, KindFast, KindSeller, KindInvestor}
 
 // agent is a trader together with the strategy that drives it.
 type agent struct {
@@ -40,10 +42,11 @@ type Sim struct {
 	Venue  *venue.Venue
 
 	step    int64
-	turns   *rand.Rand // decides who acts first in each step
-	world   *rand.Rand // moves the true value
-	agents  []agent    // in the order they last acted
-	traders []*Trader  // by account number
+	turns   random // decides who acts first in each step
+	world   random // moves the true value
+	agents  []agent
+	order   []int     // of the agents, as they last acted
+	traders []*Trader // by account number
 	kinds   map[int32]Kind
 
 	logValue float64 // log of the true value, in ticks
@@ -71,8 +74,8 @@ func New(cfg Config, j *journal.Writer) *Sim {
 	s := &Sim{
 		Config: cfg,
 		Venue:  venue.New(cfg.Venue(), j),
-		turns:  rand.New(rand.NewPCG(cfg.Seed, 0)),
-		world:  rand.New(rand.NewPCG(cfg.Seed, 1)),
+		turns:  newRandom(cfg.Seed, 0),
+		world:  newRandom(cfg.Seed, 1),
 		kinds:  make(map[int32]Kind),
 
 		traders: make([]*Trader, You), // account numbers start at You
@@ -90,25 +93,59 @@ func New(cfg Config, j *journal.Writer) *Sim {
 	s.Venue.Listen(s.observe)
 
 	s.trader(KindYou, YourLimit)
-	s.add(Group{KindMaker, cfg.Makers, 12_000, newMaker})
-	s.add(Group{KindValue, cfg.Values, 20_000, newValue})
-	s.add(Group{KindMomentum, cfg.Momentum, 4_000, newMomentum})
-	s.add(Group{KindNoise, cfg.Noise, 3_000, newNoise})
-	s.add(Group{KindInstitution, cfg.Institutions, 80_000, newInstitution})
-	s.add(Group{KindFast, cfg.Fast, 10_000, newFast})
+	s.Add(Group{KindMaker, cfg.Makers, 12_000, newMaker})
+	s.Add(Group{KindValue, cfg.Values, 20_000, newValue})
+	s.Add(Group{KindMomentum, cfg.Momentum, 4_000, newMomentum})
+	s.Add(Group{KindNoise, cfg.Noise, 3_000, newNoise})
+	s.Add(Group{KindInstitution, cfg.Institutions, 80_000, newInstitution})
+	s.Add(Group{KindFast, cfg.Fast, 10_000, newFast})
+	s.Add(Group{KindInvestor, cfg.Investors, 10_000_000, newInvestors})
 	if cfg.CrashShares > 0 {
-		s.add(Group{KindSeller, 1, cfg.CrashShares, newSeller})
+		s.Add(Group{KindSeller, 1, cfg.CrashShares, newSeller})
 	}
 	for _, g := range cfg.Extra {
-		s.add(g)
+		s.Add(g)
 	}
 	return s
 }
 
-// add lets a group of traders into the market.
-func (s *Sim) add(g Group) {
+// Clone returns a copy of the market at this moment. From here on the two are separate,
+// and stay the same down to the last event for as long as the same is done to both. So
+// it shows what would have happened if someone had acted differently.
+//
+// The copy keeps no journal, and nobody listens to it yet. There is an error if some
+// trader's strategy is not a Cloner. All that come with the simulator are.
+func (s *Sim) Clone() (*Sim, error) {
+	c := new(Sim)
+	*c = *s
+	c.Venue = s.Venue.Clone()
+	c.Venue.Listen(c.observe)
+	c.turns, c.world = s.turns.clone(), s.world.clone()
+	c.order, c.kinds = slices.Clone(s.order), maps.Clone(s.kinds)
+	c.traders = make([]*Trader, len(s.traders))
+	for i, t := range s.traders {
+		if t != nil {
+			c.traders[i] = &Trader{id: t.id, sim: c, working: slices.Clone(t.working)}
+			c.traders[i].use(t.random.clone())
+		}
+	}
+	c.agents = make([]agent, len(s.agents))
+	for i, a := range s.agents {
+		strategy, ok := a.Strategy.(Cloner)
+		if !ok {
+			return nil, fmt.Errorf("the market cannot be copied, because %T has no Clone method", a.Strategy)
+		}
+		t := c.traders[a.id]
+		c.agents[i] = agent{t, strategy.Clone(t)}
+	}
+	return c, nil
+}
+
+// Add lets a group of traders into the market. They act from the next step on.
+func (s *Sim) Add(g Group) {
 	for range g.Count {
 		t := s.trader(g.Kind, g.Limit)
+		s.order = append(s.order, len(s.agents))
 		s.agents = append(s.agents, agent{t, g.New(t)})
 	}
 }
@@ -130,7 +167,8 @@ func (s *Sim) trader(kind Kind, limit int64) *Trader {
 			place++
 		}
 	}
-	t := &Trader{id: int32(len(s.traders)), sim: s, Rand: rand.New(rand.NewPCG(s.Config.Seed, number<<32+place))}
+	t := &Trader{id: int32(len(s.traders)), sim: s}
+	t.use(newRandom(s.Config.Seed, number<<32+place))
 	s.traders = append(s.traders, t)
 	s.kinds[t.id] = kind
 	s.Venue.SetLimit(t.id, limit)
@@ -149,8 +187,9 @@ func (s *Sim) Step() bool {
 	if s.closed {
 		return false
 	}
-	s.turns.Shuffle(len(s.agents), func(i, j int) { s.agents[i], s.agents[j] = s.agents[j], s.agents[i] })
-	for _, a := range s.agents {
+	s.turns.Shuffle(len(s.order), func(i, j int) { s.order[i], s.order[j] = s.order[j], s.order[i] })
+	for _, i := range s.order {
+		a := &s.agents[i]
 		a.expire()
 		a.Act()
 	}
@@ -288,7 +327,7 @@ func (s *Sim) News(bps float64) { s.logValue += math.Log1p(bps * 1e-4) }
 func (s *Sim) Dump(shares, perSecond int64) {
 	c := &s.Config
 	if c.CrashShares == 0 {
-		s.add(Group{KindSeller, 1, shares, newSeller})
+		s.Add(Group{KindSeller, 1, shares, newSeller})
 	}
 	c.CrashAt = int(s.Second())
 	c.CrashShares += shares

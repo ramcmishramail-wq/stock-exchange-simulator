@@ -167,31 +167,60 @@ func TestLargeOrderIsComparedWithTheMarketWithoutYou(t *testing.T) {
 	}
 }
 
+// loner is a trader who does nothing, and who cannot be copied.
+type loner struct{}
+
+func (loner) Act() {}
+
+// crowded returns an opened market, with or without a loner in it.
+func crowded(t *testing.T, scenario string, withLoner bool) *Market {
+	t.Helper()
+	cfg, err := sim.NewConfig(scenario, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if withLoner {
+		cfg.Extra = []sim.Group{{Kind: "Guest", Count: 1, Limit: 1, New: func(*sim.Trader) sim.Strategy { return loner{} }}}
+	}
+	return New(cfg, nil)
+}
+
+func digest(s *sim.Sim) string { return s.Venue.Digest().String() }
+
+// The market without you must be the one that there would have been if you had never
+// placed an order, whether it can be copied or has to be played twice.
 func TestTheMarketWithoutYou(t *testing.T) {
-	m := open(t, "busy")
-	same := func() bool { return m.sim.Venue.Digest().String() == m.without.Venue.Digest().String() }
-	m.must(t, Request{Op: "news", Bps: 60})
-	m.play(t, 60)
-	m.must(t, Request{Op: "dump"})
-	for range 300 {
-		m.play(t, 1)
-		if !same() {
-			t.Fatalf("the two markets had different events by second %d, although you did nothing", m.sim.Second())
+	for _, withLoner := range []bool{false, true} {
+		m, untouched := crowded(t, "busy", withLoner), crowded(t, "busy", withLoner)
+		both := func(r Request, seconds float64) {
+			for _, m := range []*Market{m, untouched} {
+				m.must(t, r)
+				m.play(t, seconds)
+			}
 		}
-	}
-	m.Do(order("buy", "limit", 0, 1)) // refused, so it changes nothing
-	if s := m.Snapshot(30, 60); s.You.Without != 0 || s.Bars[len(s.Bars)-1].Without != 0 {
-		t.Error("a price without you is shown although you did nothing")
-	}
-	m.must(t, order("buy", "market", 5_000, 0))
-	m.play(t, 60)
-	s := m.Snapshot(30, 60)
-	if s.You.Without == 0 || s.You.Without != m.without.Mark() || same() {
-		t.Errorf("you bought 5,000 shares, but the price is %d with and %d without you", s.Last, s.You.Without)
-	}
-	last, first := s.Bars[len(s.Bars)-1], s.Bars[0]
-	if last.Without != s.You.Without || first.Without != 0 {
-		t.Errorf("the first bar has %d and the last %d", first.Without, last.Without)
+		both(Request{Op: "news", Bps: 60}, 60)
+		both(Request{Op: "dump"}, 50)
+		if (m.without != nil) != withLoner {
+			t.Errorf("with a loner %v: played twice before your first order %v", withLoner, m.without != nil)
+		}
+		m.Do(order("buy", "limit", 0, 1)) // refused, so it changes nothing
+		if s := m.Snapshot(30, 60); s.You.Without != 0 || s.Bars[len(s.Bars)-1].Without != 0 {
+			t.Error("a price without you is shown although you did nothing")
+		}
+		m.must(t, order("buy", "limit", 5_000, m.sim.Mark()+300)) // trading may be halted, so not at market
+		both(Request{Op: "dump"}, 100)                            // while the first is still going on
+		both(Request{Op: "news", Bps: -40}, 60)
+		if digest(m.without) != digest(untouched.sim) {
+			t.Errorf("with a loner %v: the market without you is not the one that you did not touch", withLoner)
+		}
+		s := m.Snapshot(30, 60)
+		if s.You.Without == 0 || s.You.Without != m.without.Mark() || digest(m.sim) == digest(m.without) {
+			t.Errorf("you bought 5,000 shares, but the price is %d with and %d without you", s.Last, s.You.Without)
+		}
+		last, first := s.Bars[len(s.Bars)-1], s.Bars[0]
+		if last.Without != s.You.Without || first.Without != 0 {
+			t.Errorf("the first bar has %d and the last %d", first.Without, last.Without)
+		}
 	}
 }
 

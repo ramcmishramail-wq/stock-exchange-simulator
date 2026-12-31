@@ -34,6 +34,15 @@ type Digest struct {
 // NewDigest returns the digest of an empty stream.
 func NewDigest() *Digest { return &Digest{h: sha256.New()} }
 
+// Clone returns a separate copy of the digest.
+func (d *Digest) Clone() *Digest {
+	h, err := d.h.(hash.Cloner).Clone()
+	if err != nil { // never happens with SHA-256
+		panic(err)
+	}
+	return &Digest{h: h, events: d.events}
+}
+
 // Add hashes events in order. Every field takes part, in a fixed layout.
 func (d *Digest) Add(events []engine.Event) {
 	le := binary.LittleEndian

@@ -24,7 +24,7 @@ const (
 	// You is the account for orders entered by a person, and YourLimit the most
 	// shares it may hold, long or short.
 	You       int32 = 1
-	YourLimit       = 50_000
+	YourLimit int64 = 50_000
 )
 
 // Config describes a market. Times are in simulated seconds.
@@ -57,6 +57,15 @@ type Config struct {
 	Noise        int `json:"noise"`
 	Institutions int `json:"institutions"`
 	Fast         int `json:"fast"`
+
+	// Investors is a number of accounts that each trade for a thousand people. Those
+	// have a price in mind at which they would buy or sell, and tell nobody.
+	Investors int `json:"investors"`
+	// WaverBps is how far such a price typically moves by itself in a day.
+	WaverBps float64 `json:"waver_bps"`
+	// PastDays is for how many days people have had a price in mind, and have traded when
+	// the market met it. 0 means that nobody has traded before.
+	PastDays float64 `json:"past_days"`
 
 	// Extra adds traders with strategies of your own.
 	Extra []Group `json:"-"`
@@ -98,6 +107,9 @@ var scenarios = []scenario{
 	{"thin", "One market maker instead of four.", func(c *Config) { c.Makers = 1 }},
 	{"no-makers", "No market makers at all.", func(c *Config) { c.Makers = 0 }},
 	{"fast-trader", "One trader learns the true value at once and takes every price that is out of date.", func(c *Config) { c.Fast = 1 }},
+	{"investors", "Nobody knows what the share is worth. Instead of value traders, 20,000 investors each have a price in mind, and tell nobody.", func(c *Config) {
+		c.Values, c.Investors = 0, 20
+	}},
 	{"flash-crash", "Twenty to thirty minutes in, a distressed seller dumps a huge position. Halts are on.", crash},
 	{"flash-crash-no-halt", "The same crash with trading halts switched off.", func(c *Config) {
 		crash(c)
@@ -125,7 +137,7 @@ func NewConfig(name string, seed uint64) (Config, error) {
 		Fees:        ledger.Fees{MakerPPM: -20, TakerPPM: 30},
 		ValueVolBps: 1.2, NewsPerHour: 2, NewsBps: 25,
 		Makers: 4, Values: 24, Momentum: 16, Noise: 60, Institutions: 3,
-		MakerWidth: 1, MakerLearning: 1, PanicBps: 200,
+		WaverBps: 50, PastDays: 50, MakerWidth: 1, MakerLearning: 1, PanicBps: 200,
 	}
 	i := slices.IndexFunc(scenarios, func(s scenario) bool { return s.Name == name })
 	if i < 0 {
